@@ -93,7 +93,10 @@ a zero sampling weight. The {cmd:bcp()} percentile and the reported shares
 use the weights {cmd:svy} estimates with, including stage-level weights and
 poststratification; {cmd:bcp()} is not available with calibration
 ({cmd:rake()} or {cmd:regress()} in {cmd:svyset}), and shares are then not
-reported. As with {cmd:svy, subpop()}, strata that contain no
+reported. Degrees of freedom are those of {cmd:svy, subpop()}, including
+the {cmd:dofsubpop} setting of {cmd:svyset}. The R package {cmd:awf} gives
+the same results; its help page lists the few cases where the two survey
+engines differ. As with {cmd:svy, subpop()}, strata that contain no
 observation of the estimation sample are left out of the design degrees of
 freedom. If a stratum has a single sampling unit and {cmd:svyset} uses
 {cmd:singleunit(missing)} (the default), standard errors are reported as

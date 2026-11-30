@@ -52,12 +52,32 @@
 #'   errors; the survey package stops unless `options(survey.lonely.psu)` is
 #'   set;
 #' * replicate weights: a replicate that contains no observation of the
-#'   subpopulation. Degrees of freedom follow Stata: the number of replicates
-#'   minus one for BRR, the survey package's value for jackknife designs,
-#'   and the normal distribution for bootstrap and SDR weights, unless
-#'   `degf` is given to [survey::svrepdesign()];
-#' * `bcp` at percentiles below 0.0001 or above 99.9999, where ties within
-#'   about 1e-7 of the percentile can resolve differently.
+#'   subpopulation. Degrees of freedom follow Stata for the full sample: the
+#'   number of replicates minus one for BRR, the survey package's value for
+#'   jackknife designs, and the normal distribution for bootstrap and SDR
+#'   weights, unless `degf` is given to [survey::svrepdesign()]. For a
+#'   subpopulation with jackknife weights, Stata counts only the replicates
+#'   that change the weight of a subpopulation observation, so its degrees
+#'   of freedom (and confidence intervals) can be smaller than R's; give
+#'   `degf` to [survey::svrepdesign()] to use Stata's value;
+#' * a PSU in which every observation has zero weight: R cannot tell it from
+#'   rows removed by `subset()` and leaves it out of the degrees of freedom;
+#'   Stata counts it;
+#' * Stata's `svyset ..., dofsubpop`, which changes Stata's degrees of
+#'   freedom for subpopulations and has no counterpart in R;
+#'
+#' Non-finite incomes (`Inf`, `NaN`) are treated as missing.
+#' * `bcp` when a cumulative weight share falls within about 1e-7 of the
+#'   percentile without equaling it, and at percentiles below 0.0001 or
+#'   above 99.9999: Stata's `_pctile` resolves such near-ties with its own
+#'   floating-point rules, which R reproduces in 8,300 stress cases but not
+#'   in every constructed one;
+#' * poststratified designs with a subpopulation that misses whole sampling
+#'   strata: the survey package includes those strata in the variance,
+#'   because they affect the poststratification weights; Stata omits them;
+#' * jackknife degrees of freedom: R uses [survey::degf()], which equals
+#'   Stata's when `jkrweight()` is given `stratum()`; without it, Stata uses
+#'   the number of replicates minus one.
 #'
 #' With calibrated designs, R uses the calibrated weights for `bcp`; the
 #' Stata command does not allow `bcp()` with `svyset` calibration.
@@ -262,7 +282,10 @@ awf_prepare <- function(design, y, z, bcn, bcp, weights, subset_expr = NULL,
   if (!is.numeric(y)) {
     stop("`", yname, "` must be numeric.", call. = FALSE)
   }
+  # Non-finite incomes (for example, from dividing by a zero household size)
+  # are treated as missing, as Stata does
   y <- as.numeric(y)
+  y[!is.finite(y)] <- NA_real_
 
   w <- awf_weights(design)
   # Rows removed by subset() on a linearization design have zero weight.
@@ -290,8 +313,8 @@ awf_prepare <- function(design, y, z, bcn, bcp, weights, subset_expr = NULL,
 
   if (!is.null(bcn)) bc_value <- bcn
   if (!is.null(bcp)) {
-    pos <- sample0 & w > 0
-    bc_value <- awf_pctile(y[pos], w[pos], bcp)
+    nz <- sample0 & w != 0
+    bc_value <- awf_pctile(y[nz], w[nz], bcp)
     if (bc_value <= 0) {
       stop("Percentile ", bcp, " of `", yname, "` is ", format(bc_value),
            ", so it cannot be used to bottom-code. Specify a higher ",
@@ -372,7 +395,7 @@ awf_weights <- function(design) {
 # (weights such as 0.1 and 0.7 whose sums are not exact in binary), and at
 # every percentile from 0.0001 to 99.9999 in 3,900 tail cases; beyond that
 # range near-ties can resolve differently. Zero weights are ignored, as in
-# Stata.
+# Stata; negative (calibration) weights are kept, as in the estimates.
 awf_pctile <- function(x, w, p) {
   tol <- 1e-7
   n <- length(x)

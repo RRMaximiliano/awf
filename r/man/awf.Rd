@@ -112,12 +112,34 @@ handled by the survey engines themselves and can differ:
 errors; the survey package stops unless \code{options(survey.lonely.psu)} is
 set;
 \item replicate weights: a replicate that contains no observation of the
-subpopulation. Degrees of freedom follow Stata: the number of replicates
-minus one for BRR, the survey package's value for jackknife designs,
-and the normal distribution for bootstrap and SDR weights, unless
-\code{degf} is given to \code{\link[survey:svrepdesign]{survey::svrepdesign()}};
-\item \code{bcp} at percentiles below 0.0001 or above 99.9999, where ties within
-about 1e-7 of the percentile can resolve differently.
+subpopulation. Degrees of freedom follow Stata for the full sample: the
+number of replicates minus one for BRR, the survey package's value for
+jackknife designs, and the normal distribution for bootstrap and SDR
+weights, unless \code{degf} is given to \code{\link[survey:svrepdesign]{survey::svrepdesign()}}. For a
+subpopulation with jackknife weights, Stata counts only the replicates
+that change the weight of a subpopulation observation, so its degrees
+of freedom (and confidence intervals) can be smaller than R's; give
+\code{degf} to \code{\link[survey:svrepdesign]{survey::svrepdesign()}} to use Stata's value;
+\item a PSU in which every observation has zero weight: R cannot tell it from
+rows removed by \code{subset()} and leaves it out of the degrees of freedom;
+Stata counts it;
+\item Stata's \verb{svyset ..., dofsubpop}, which changes Stata's degrees of
+freedom for subpopulations and has no counterpart in R;
+}
+
+Non-finite incomes (\code{Inf}, \code{NaN}) are treated as missing.
+\itemize{
+\item \code{bcp} when a cumulative weight share falls within about 1e-7 of the
+percentile without equaling it, and at percentiles below 0.0001 or
+above 99.9999: Stata's \verb{_pctile} resolves such near-ties with its own
+floating-point rules, which R reproduces in 8,300 stress cases but not
+in every constructed one;
+\item poststratified designs with a subpopulation that misses whole sampling
+strata: the survey package includes those strata in the variance,
+because they affect the poststratification weights; Stata omits them;
+\item jackknife degrees of freedom: R uses \code{\link[survey:degf]{survey::degf()}}, which equals
+Stata's when \code{jkrweight()} is given \code{stratum()}; without it, Stata uses
+the number of replicates minus one.
 }
 
 With calibrated designs, R uses the calibrated weights for \code{bcp}; the

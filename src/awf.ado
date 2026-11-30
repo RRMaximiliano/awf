@@ -16,6 +16,10 @@ program define awf, rclass
     BCP(numlist max=1 >0 <100)            ///
     ]
 
+  * Mark the sample first: if/in may refer to r() results of the caller,
+  * which the svyset query below overwrites.
+  marksample touse0
+
   * ---------------------------------------------------------------------------
   * Checks
   * ---------------------------------------------------------------------------
@@ -77,7 +81,6 @@ program define awf, rclass
     exit 198
   }
 
-  marksample touse0
   * Exclude observations that svy cannot use (missing weights, strata or
   * PSUs) before anything, including the bcp() percentile, is computed.
   svymarkout `touse0'

@@ -223,3 +223,21 @@ test_that("infinite z and floors are rejected", {
   expect_error(awf(d0, ~y, z = Inf), "positive")
   expect_error(awf(d0, ~y, z = 8, bcn = Inf), "positive")
 })
+
+test_that("non-finite incomes are treated as missing", {
+  res <- awf(data.frame(y = c(1, 3, 5, Inf, NaN)), ~y, z = 8)
+  expect_equal(res$n, 3)
+  expect_equal(unname(coef(res)["W"]), mean(8 / c(1, 3, 5)))
+})
+
+test_that("bcp keeps negative calibration weights, as the estimates do", {
+  d0 <- data.frame(y = c(1, 3, 5, 10), x = c(0, 1, 2, 4))
+  cal <- survey::calibrate(
+    survey::svydesign(ids = ~1, weights = rep(1, 4), data = d0),
+    ~x, c(`(Intercept)` = 4, x = 15))
+  expect_true(any(weights(cal) < 0))
+  res <- awf(cal, ~y, z = 8, bcp = 25, quiet = TRUE)
+  expect_gte(res$pct_bc, 0)
+  w <- weights(cal)
+  expect_equal(res$bc_value, awf_pctile(d0$y, w, 25))
+})

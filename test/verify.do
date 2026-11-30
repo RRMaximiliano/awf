@@ -416,6 +416,18 @@ forvalues p = 1/60 {
   quietly awf y, z(10) bcp(`p') nonotes
   assert r(N_bc) == `n' & r(bc_value) == scalar(floor)
 }
-display as result "PASS 12: replicate zero weights, stage weights, calibration, exact floor"
+* if may use the caller's r() results, which awf must not overwrite first
+clear
+input y
+1
+2
+5
+10
+end
+svyset _n
+summarize y, detail
+awf y if y < r(p50), z(8) nonotes
+assert r(N) == 2 & reldif(r(mean_W), (8 + 4) / 2) < `tol'
+display as result "PASS 12: replicate zero weights, stage weights, calibration, exact floor, r() in if"
 
 display as result _newline "All awf checks passed."
