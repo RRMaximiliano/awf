@@ -40,8 +40,15 @@ program define awf, rclass
   local singleunit "`r(singleunit)'"
   local postvar "`r(poststrata)'"
   local postwt  "`r(postweight)'"
-  if "`wvar'" != "" | "`postvar'" != "" local weight_label "weighted"
-  else                                  local weight_label "unweighted"
+  local calib   "`r(rake)'`r(regress)'"
+  local stagewts ""
+  if "`r(stages_wt)'" != "" {
+    forvalues k = 1/`r(stages_wt)' {
+      if "`r(weight`k')'" != "" local stagewts "`stagewts' `r(weight`k')'"
+    }
+  }
+  if "`wvar'`stagewts'`postvar'" != "" local weight_label "weighted"
+  else                                 local weight_label "unweighted"
 
   * keepvars must not overwrite variables that awf did not create
   local newvars "Z W censored C P I"
@@ -64,31 +71,48 @@ program define awf, rclass
   * ---------------------------------------------------------------------------
   * touse0: observations selected by if/in with nonmissing income
   * touse : observations used in estimation (the subpopulation)
+  if "`bcp'" != "" & "`calib'" != "" {
+    display as error "bcp() cannot be combined with calibrated weights (svyset rake() or regress());"
+    display as error "use an absolute floor in bcn()."
+    exit 198
+  }
+
   marksample touse0
   * Exclude observations that svy cannot use (missing weights, strata or
-  * PSUs, or zero weights) before anything, including the bcp() percentile,
-  * is computed.
+  * PSUs) before anything, including the bcp() percentile, is computed.
   svymarkout `touse0'
-  if "`wvar'" != "" quietly replace `touse0' = 0 if `wvar' == 0
+
+  * The sampling weight svy estimates with: the pweight times any stage-level
+  * weights. With linearization, svy leaves zero-weight observations out of
+  * the subpopulation; with replicate weights they can still enter the
+  * replicates, so they are kept.
+  tempvar wfin
+  quietly gen double `wfin' = 1
+  foreach v in `wvar' `stagewts' {
+    quietly replace `wfin' = `wfin' * `v'
+  }
+  if inlist("`vce'", "", "linearized") {
+    quietly replace `touse0' = 0 if `wfin' == 0
+  }
 
   * Weights for the bcp() percentile and the reported shares: the weights svy
   * estimates with. With poststratification, svy rescales the sampling
   * weights within each poststratum to the postweight() total over all
-  * observations in the design.
+  * observations in the design. With calibration (rake() or regress()) the
+  * calibrated weights are not available, so shares are not reported.
   local wexp ""
   if "`postvar'" != "" {
-    tempvar indesign wbase wtot wps
+    tempvar indesign wtot wps
     quietly {
       gen byte `indesign' = 1
       svymarkout `indesign'
-      if "`wvar'" != "" gen double `wbase' = `wvar' * `indesign'
-      else              gen double `wbase' = `indesign'
-      egen double `wtot' = total(`wbase'), by(`postvar')
-      gen double `wps' = `wbase' * `postwt' / `wtot'
+      replace `wfin' = `wfin' * `indesign'
+      egen double `wtot' = total(`wfin'), by(`postvar')
+      gen double `wps' = `wfin' * `postwt' / `wtot'
     }
     local wexp "[aw = `wps']"
   }
-  else if "`wvar'" != "" local wexp "[aw = `wvar']"
+  else if "`wvar'`stagewts'" != "" local wexp "[aw = `wfin']"
   tempvar touse y flag
   quietly gen byte `touse' = `touse0'
 
@@ -133,6 +157,10 @@ program define awf, rclass
     quietly replace `touse' = 0 if `flag'
     local N_dropped = `N_nonpos'
   }
+
+  if "`calib'" != "" local share = .
+  if missing(`share') local sharetxt ""
+  else local sharetxt " (`: display %4.2f `share''% of the `weight_label' sample)"
 
   quietly count if `touse'
   if r(N) == 0 error 2000
@@ -231,19 +259,19 @@ program define awf, rclass
   }
 
   if `N_dropped' > 0 {
-    display as error _newline "Warning: `N_dropped' observations (" %4.2f `share' "% of the `weight_label' sample) have {it:`varlist'} <= 0" ///
+    display as error _newline "Warning: `N_dropped' observations`sharetxt' have {it:`varlist'} <= 0" ///
       _newline "and were excluded from the analysis, so the indices describe the population with positive {it:`varlist'}." ///
       _newline "To keep them, bottom-code {it:`varlist'} with bcn() (an absolute floor; Kraay et al. 2023 use \$0.50/day in 2017 PPP)" ///
       _newline "or bcp() (a percentile)."
   }
 
   if "`bcn'" != "" & `N_bc' > 0 {
-    display as error _newline "Warning: `N_bc' observations (" %4.2f `share' "% of the `weight_label' sample) have {it:`varlist'} < `bc_value'," ///
+    display as error _newline "Warning: `N_bc' observations`sharetxt' have {it:`varlist'} < `bc_value'," ///
       _newline "including `N_nonpos' with {it:`varlist'} <= 0; all of them were bottom-coded to `bc_value'."
   }
 
   if "`bcp'" != "" & `N_bc' > 0 {
-    display as error _newline "Warning: `N_bc' observations (" %4.2f `share' "% of the `weight_label' sample) have {it:`varlist'} < `bc_value'," ///
+    display as error _newline "Warning: `N_bc' observations`sharetxt' have {it:`varlist'} < `bc_value'," ///
       _newline "including `N_nonpos' with {it:`varlist'} <= 0; all of them were bottom-coded to `bc_value'," ///
       _newline "which is percentile `bcp' of the `weight_label' distribution of {it:`varlist'}."
   }

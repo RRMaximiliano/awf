@@ -168,11 +168,46 @@ test_that("replicate designs keep rows with zero full-sample weight", {
   expect_equal(res$estimates$se[1], as.numeric(survey::SE(m)))
 })
 
-test_that("bootstrap replicate designs use the normal distribution, as Stata", {
+test_that("replicate degrees of freedom follow Stata and honor degf", {
   set.seed(5)
   bdes <- survey::as.svrepdesign(des, type = "bootstrap", replicates = 6)
-  res <- awf(bdes, ~y, z = 80)
-  expect_true(is.na(res$df))
+  res_b <- awf(bdes, ~y, z = 80)
+  expect_true(is.na(res_b$df))
+  expect_equal(res_b$estimates$upper[1],
+               unname(coef(res_b)["W"]) + qnorm(0.975) * res_b$estimates$se[1])
+  jdes <- survey::as.svrepdesign(des, type = "JKn")
+  expect_equal(awf(jdes, ~y, z = 80)$df, as.numeric(survey::degf(jdes)))
+  rw <- matrix(c(2, 0, 1, 1, 0, 2, 1, 1, 1, 1, 2, 0, 1, 1, 0, 2), 4)
+  sdes <- survey::svrepdesign(data = data.frame(y = c(1, 2, 4, 8), w = 1),
+                              weights = ~w, repweights = rw,
+                              type = "successive-difference", degf = 3)
+  res <- awf(sdes, ~y, z = 8)
+  expect_equal(res$df, 3)
   expect_equal(res$estimates$upper[1],
-               unname(coef(res)["W"]) + qnorm(0.975) * res$estimates$se[1])
+               unname(coef(res)["W"]) + qt(0.975, 3) * res$estimates$se[1])
+})
+
+test_that("degrees of freedom count PSUs exactly", {
+  big <- data.frame(y = c(1, 2, 4, 8), psu = 1e15 + 0:3, g = c(1, 1, 2, 2))
+  bdes <- survey::svydesign(ids = ~psu, data = big, weights = rep(1, 4))
+  expect_equal(awf(bdes, ~y, z = 8)$df, 3)
+  # Rows removed by subset() on a calibrated design (kept with zero weight)
+  # do not count, as in survey::degf()
+  pdes <- survey::postStratify(bdes, ~g, data.frame(g = 1:2, Freq = c(10, 10)))
+  sub <- subset(pdes, psu != 1e15 + 3)
+  expect_equal(awf(sub, ~y, z = 8)$df, survey::degf(sub))
+})
+
+test_that("the percentile ignores zero weights and handles the tails", {
+  expect_equal(awf_pctile(c(2, 10, 20), c(1, 1, 1), 99.999999), 20)
+  d0 <- data.frame(y = c(1, 2, 100, 200, 300), w = c(1, 0, 0, 1, 1))
+  # Stata: _pctile y [aw=w], p(33.33333333) ignores the zero-weight rows
+  expect_equal(awf(d0, ~y, z = 8, bcp = 100 / 3, weights = ~w,
+                   quiet = TRUE)$bc_value, 100.5)
+})
+
+test_that("infinite z and floors are rejected", {
+  d0 <- data.frame(y = c(2, 10, 20))
+  expect_error(awf(d0, ~y, z = Inf), "positive")
+  expect_error(awf(d0, ~y, z = 8, bcn = Inf), "positive")
 })

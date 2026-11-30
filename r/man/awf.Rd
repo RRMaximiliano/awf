@@ -105,12 +105,25 @@ Confidence intervals use the t distribution with the design degrees of
 freedom.
 
 These rules match the Stata command \code{awf}: estimates, standard errors, and
-degrees of freedom agree with Stata to numerical precision. Two cases are
-handled by the survey engines themselves and can differ: a stratum with a
-single sampling unit (Stata reports missing standard errors; the survey
-package stops unless \code{options(survey.lonely.psu)} is set), and, with
-replicate weights, a replicate that contains no observation of the
-subpopulation.
+degrees of freedom agree with Stata to numerical precision. A few cases are
+handled by the survey engines themselves and can differ:
+\itemize{
+\item a stratum with a single sampling unit: Stata reports missing standard
+errors; the survey package stops unless \code{options(survey.lonely.psu)} is
+set;
+\item replicate weights: a replicate that contains no observation of the
+subpopulation; and, for jackknife and BRR weights, the default degrees
+of freedom, which the survey package sets to the rank of the replicate
+weights minus one and Stata to the number of replicates minus one (they
+differ only when replicate columns are linearly dependent). Bootstrap
+and SDR weights use the normal distribution in both, unless \code{degf} (R)
+or \code{dof()} (Stata) is given;
+\item \code{bcp} at percentiles below 0.0001 or above 99.9999, where ties within
+about 1e-7 of the percentile can resolve differently.
+}
+
+With calibrated designs, R uses the calibrated weights for \code{bcp}; the
+Stata command does not allow \code{bcp()} with \code{svyset} calibration.
 }
 
 \examples{

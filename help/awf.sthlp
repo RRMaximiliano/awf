@@ -88,7 +88,12 @@ nonpositive {it:varname} (when not bottom-coded) are treated as outside the
 subpopulation, as with {cmd:svy, subpop()}; they still contribute to the
 design. Observations that {cmd:svy} cannot use (for example, with missing
 weights or PSUs) are excluded before anything, including the {cmd:bcp()}
-percentile, is computed. As with {cmd:svy, subpop()}, strata that contain no
+percentile, is computed; with linearization this includes observations with
+a zero sampling weight. The {cmd:bcp()} percentile and the reported shares
+use the weights {cmd:svy} estimates with, including stage-level weights and
+poststratification; {cmd:bcp()} is not available with calibration
+({cmd:rake()} or {cmd:regress()} in {cmd:svyset}), and shares are then not
+reported. As with {cmd:svy, subpop()}, strata that contain no
 observation of the estimation sample are left out of the design degrees of
 freedom. If a stratum has a single sampling unit and {cmd:svyset} uses
 {cmd:singleunit(missing)} (the default), standard errors are reported as

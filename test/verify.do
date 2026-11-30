@@ -348,4 +348,56 @@ assert reldif(r(bc_value), `p5') < `tol'
 assert reldif(r(mean_W), `bW') < `tol'
 display as result "PASS 11: edge cases (svy sample, zero weights, poststrata, single-PSU strata, zero variance, df)"
 
+* ------------------------------------------------------------------------------
+* 12. More survey designs (council round 2)
+* ------------------------------------------------------------------------------
+* BRR: a row with zero full-sample weight but positive replicate weights
+* stays in the replicates, as in svy
+clear
+input y w r1 r2 r3 r4
+1 1 0 1 1 1
+2 1 1 0 1 1
+4 0 1 1 0 1
+8 1 1 1 1 0
+end
+svyset [pw = w], brrweight(r1-r4) vce(brr) mse
+gen double w_i = 8 / y
+gen byte one = 1
+tempfile reps
+quietly svy, subpop(one) saving(`reps', double): mean w_i
+local seW = _se[w_i]
+awf y, z(8) nonotes
+assert reldif(r(se_W), `seW') < `tol'
+
+* Stage-level weights: bcp() uses their product, and rows with a zero stage
+* weight are outside the sample
+clear
+input y w1 w2 psu ssu
+1 50 1 1 1
+2 50 1 1 2
+9 1 1 2 3
+20 2 1 2 4
+5 1 0 3 5
+3 1 1 3 6
+end
+svyset psu, weight(w1) || ssu, weight(w2)
+gen double wf = w1 * w2
+_pctile y [aw = wf] if wf > 0, p(60)
+local p60 = r(r1)
+awf y, z(10) bcp(60) nonotes keepvars
+assert reldif(r(bc_value), `p60') < `tol' & r(N) == 5 & missing(W[5])
+
+* Calibrated weights: bcp() is refused; bcn() runs and reports no share
+clear
+set obs 40
+gen y = _n
+gen grp = mod(_n, 2)
+gen double w = 1 + mod(_n, 3)
+svyset _n [pw = w], rake(i.grp, totals(_cons=100 0.grp=40 1.grp=60))
+capture awf y, z(10) bcp(5) nonotes
+assert _rc == 198
+awf y, z(10) bcn(3) nonotes
+assert r(N_bc) == 2 & missing(r(pct_bc))
+display as result "PASS 12: replicate zero weights, stage weights, calibration"
+
 display as result _newline "All awf checks passed."

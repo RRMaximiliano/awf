@@ -46,12 +46,23 @@
 #' freedom.
 #'
 #' These rules match the Stata command `awf`: estimates, standard errors, and
-#' degrees of freedom agree with Stata to numerical precision. Two cases are
-#' handled by the survey engines themselves and can differ: a stratum with a
-#' single sampling unit (Stata reports missing standard errors; the survey
-#' package stops unless `options(survey.lonely.psu)` is set), and, with
-#' replicate weights, a replicate that contains no observation of the
-#' subpopulation.
+#' degrees of freedom agree with Stata to numerical precision. A few cases are
+#' handled by the survey engines themselves and can differ:
+#' * a stratum with a single sampling unit: Stata reports missing standard
+#'   errors; the survey package stops unless `options(survey.lonely.psu)` is
+#'   set;
+#' * replicate weights: a replicate that contains no observation of the
+#'   subpopulation; and, for jackknife and BRR weights, the default degrees
+#'   of freedom, which the survey package sets to the rank of the replicate
+#'   weights minus one and Stata to the number of replicates minus one (they
+#'   differ only when replicate columns are linearly dependent). Bootstrap
+#'   and SDR weights use the normal distribution in both, unless `degf` (R)
+#'   or `dof()` (Stata) is given;
+#' * `bcp` at percentiles below 0.0001 or above 99.9999, where ties within
+#'   about 1e-7 of the percentile can resolve differently.
+#'
+#' With calibrated designs, R uses the calibrated weights for `bcp`; the
+#' Stata command does not allow `bcp()` with `svyset` calibration.
 #'
 #' @param design A survey design from [survey::svydesign()] or
 #'   [survey::svrepdesign()], or a data frame (then `weights` gives the
@@ -148,7 +159,7 @@ awf <- function(design, y, z, bcn = NULL, bcp = NULL, subset = NULL,
   V[4, 4] <- max(V[4, 4], 0)
   dimnames(V) <- list(names(b), names(b))
 
-  df <- awf_df(design, prep$sample)
+  df <- awf_df(design, prep$sample, prep$in_design)
   se <- sqrt(diag(V))
   crit <- awf_crit(level, df)
 
@@ -225,14 +236,14 @@ awf_contributions <- function(design, y, z, bcn = NULL, bcp = NULL,
 # estimation-sample indicator, and the sampling weights.
 awf_prepare <- function(design, y, z, bcn, bcp, weights, subset_expr = NULL,
                         env = parent.frame()) {
-  if (!is.numeric(z) || length(z) != 1 || is.na(z) || z <= 0) {
+  if (!is.numeric(z) || length(z) != 1 || !is.finite(z) || z <= 0) {
     stop("`z` must be a single positive number.", call. = FALSE)
   }
   if (!is.null(bcn) && !is.null(bcp)) {
     stop("`bcn` and `bcp` cannot be specified together.", call. = FALSE)
   }
   if (!is.null(bcn) &&
-      (!is.numeric(bcn) || length(bcn) != 1 || is.na(bcn) || bcn <= 0)) {
+      (!is.numeric(bcn) || length(bcn) != 1 || !is.finite(bcn) || bcn <= 0)) {
     stop("`bcn` must be a single positive number.", call. = FALSE)
   }
   if (!is.null(bcp) &&
@@ -279,7 +290,8 @@ awf_prepare <- function(design, y, z, bcn, bcp, weights, subset_expr = NULL,
 
   if (!is.null(bcn)) bc_value <- bcn
   if (!is.null(bcp)) {
-    bc_value <- awf_pctile(y[sample0], w[sample0], bcp)
+    pos <- sample0 & w > 0
+    bc_value <- awf_pctile(y[pos], w[pos], bcp)
     if (bc_value <= 0) {
       stop("Percentile ", bcp, " of `", yname, "` is ", format(bc_value),
            ", so it cannot be used to bottom-code. Specify a higher ",
@@ -302,6 +314,7 @@ awf_prepare <- function(design, y, z, bcn, bcp, weights, subset_expr = NULL,
   if (!any(sample)) stop("No observations.", call. = FALSE)
 
   list(design = design, yname = yname, y = y, w = w, sample = sample,
+       in_design = in_design,
        bc_value = bc_value, n_bc = n_bc, pct_bc = pct_bc,
        n_nonpos = n_nonpos, n_dropped = n_dropped, pct_dropped = pct_dropped)
 }
@@ -356,7 +369,10 @@ awf_weights <- function(design) {
 # S(i-1) = p/100, and x(i) otherwise. Unit weights give the unweighted rule.
 # Stata treats shares within about 1e-7 of p/100 as equal; comparing shares
 # with that tolerance reproduced Stata's _pctile in 4,400 near-tie test cases
-# (weights such as 0.1 and 0.7 whose sums are not exact in binary).
+# (weights such as 0.1 and 0.7 whose sums are not exact in binary), and at
+# every percentile from 0.0001 to 99.9999 in 3,900 tail cases; beyond that
+# range near-ties can resolve differently. Zero weights are ignored, as in
+# Stata.
 awf_pctile <- function(x, w, p) {
   tol <- 1e-7
   o <- order(x)
@@ -364,27 +380,32 @@ awf_pctile <- function(x, w, p) {
   S <- cumsum(w[o]) / sum(w)
   P <- p / 100
   i <- which(S > P + tol)[1]
+  if (is.na(i)) i <- length(x)
   if (i > 1 && abs(S[i - 1] - P) <= tol) (x[i - 1] + x[i]) / 2 else x[i]
 }
 
 # Design degrees of freedom, as in Stata's svy, subpop(): the number of PSUs
 # minus the number of strata, over the strata that contain at least one
-# observation of the estimation sample. Within those strata every PSU counts,
-# including PSUs without sample observations. Replicate-weight designs use
-# survey::degf(), except bootstrap and successive-difference weights.
-awf_df <- function(design, sample) {
+# observation of the estimation sample. Within those strata every PSU in the
+# design counts, including PSUs without sample observations; rows removed by
+# subset() on the design do not count. Replicate-weight designs use
+# survey::degf(), except that, as in Stata, bootstrap and
+# successive-difference weights use the normal distribution unless the
+# degrees of freedom were given to svrepdesign().
+awf_df <- function(design, sample, in_design) {
   if (inherits(design, "svyrep.design")) {
-    # Like Stata, which leaves the degrees of freedom missing (and uses the
-    # normal distribution) for bootstrap and successive-difference weights
+    df <- survey::degf(design)
     if (design$type %in% c("bootstrap", "subbootstrap", "mrbbootstrap",
-                           "successive-difference", "ACS")) return(NA_real_)
-    return(survey::degf(design))
+                           "successive-difference", "ACS") &&
+        !isTRUE(attr(df, "set-by-user"))) {
+      return(NA_real_)
+    }
+    return(as.numeric(df))
   }
-  psu <- design$cluster[[1]]
-  str <- design$strata[[1]]
-  keep <- str %in% unique(str[sample])
-  length(unique(paste(str[keep], psu[keep], sep = "\r"))) -
-    length(unique(str[keep]))
+  strata <- design$strata[[1]]
+  keep <- in_design & strata %in% unique(strata[sample])
+  pairs <- unique(data.frame(s = strata[keep], p = design$cluster[[1]][keep]))
+  nrow(pairs) - length(unique(strata[keep]))
 }
 
 awf_crit <- function(level, df) {
