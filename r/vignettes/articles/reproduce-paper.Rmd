@@ -1,0 +1,140 @@
+---
+title: "Reproducing Kraay et al. (2023)"
+---
+
+```{r, include = FALSE}
+knitr::opts_chunk$set(collapse = TRUE, comment = "#>")
+```
+
+This article recomputes the published results of Kraay et al. (2023) with
+awf. It uses the same data and settings as the paper.
+
+## Get the paper's data
+
+The paper uses the global income distribution of Mahler, Yonzan, and Lakner
+(2022). It has 1,000 bins per country and year, from 1990 to 2019, in 2017
+PPP dollars per person per day. The World Bank link in the paper's
+replication package no longer works. The code below downloads the copy that
+Our World in Data archived, and checks its MD5 checksum,
+`4b16b3f0756675e086062f289cce64a7`, against the original file's.
+
+```{r data}
+library(awf)
+
+bins_file <- Sys.getenv("AWF_BINS")
+if (bins_file == "") {
+  bins_file <- file.path(tempdir(), "GlobalDist1000bins_1990-2019.dta")
+  if (!file.exists(bins_file)) {
+    options(timeout = 900)
+    utils::download.file(
+      "https://snapshots.owid.io/4b/16b3f0756675e086062f289cce64a7",
+      bins_file, mode = "wb", quiet = TRUE
+    )
+  }
+}
+stopifnot(unname(tools::md5sum(bins_file)) ==
+            "4b16b3f0756675e086062f289cce64a7")
+
+bins <- as.data.frame(haven::read_dta(bins_file))
+bins <- bins[bins$year %in% c(1990, 2018, 2019), ]
+```
+
+## Use the paper's settings
+
+The paper weights each bin by its population. It sets every income below
+$0.50 per day to $0.50 (Section 3.1). In awf, these settings are
+`weights = ~pop` and `bcn = 0.5`:
+
+```{r settings}
+paper_awf <- function(rows, z) {
+  awf(bins[rows, ], ~welf, z = z, bcn = 0.5, weights = ~pop, quiet = TRUE)
+}
+```
+
+## Table 3.1: the world in 1990 and 2019
+
+```{r table31}
+t31 <- do.call(rbind, lapply(c(1990, 2019), function(yr) {
+  a <- paper_awf(bins$year == yr, z = 6.85)
+  b <- paper_awf(bins$year == yr, z = 2.15)
+  data.frame(
+    year = yr,
+    W = coef(a)["W"], mean = a$ybar, I = coef(a)["I"],
+    C_685 = coef(a)["C"], P_685 = coef(a)["P"],
+    C_215 = coef(b)["C"], P_215 = coef(b)["P"]
+  )
+}))
+rownames(t31) <- NULL
+knitr::kable(t31, digits = 2)
+```
+
+The paper reports these values for 1990 and 2019:
+
+- W is 2.95 and 1.36, mean income is 11.6 and 18.0, and I is 5.02 and 3.58.
+- At z = $6.85, C is 3.15 and 1.66, and P is 2.15 and 0.66.
+- At z = $2.15, C is 1.31 and 1.05, and P is 0.31 and 0.05.
+
+## Table 3.2: country comparisons
+
+```{r table32}
+t32 <- data.frame(
+  code = c("BFA", "MLI", "COL", "PER", "FRA", "USA"),
+  year = c(2018, 2018, 2019, 2019, 2019, 2019),
+  z    = c(2.15, 2.15, 6.85, 6.85, 25, 25)
+)
+t32_res <- do.call(rbind, lapply(seq_len(nrow(t32)), function(i) {
+  r <- t32[i, ]
+  a <- paper_awf(bins$code == r$code & bins$year == r$year, z = r$z)
+  data.frame(r, W = coef(a)["W"], mean = a$ybar, I = coef(a)["I"],
+             C = coef(a)["C"], P = coef(a)["P"])
+}))
+rownames(t32_res) <- NULL
+knitr::kable(t32_res, digits = 2)
+```
+
+## Table 4.1: the prosperity gap in 2019
+
+```{r table41}
+y19 <- bins$year == 2019
+regions <- c("EAP", "ECA", "LAC", "MNA", "SAS", "SSA", "OHI")
+countries <- c("BFA", "BGD", "BOL", "BRA", "CHN", "COL", "DEU", "ETH", "FRA",
+               "IDN", "IND", "JPN", "MLI", "NGA", "PER", "USA", "ZAF")
+pg <- rbind(
+  data.frame(group = regions, prosperity_gap = sapply(regions, function(g)
+    coef(paper_awf(y19 & bins$region_code == g, z = 25))["W"])),
+  data.frame(group = countries, prosperity_gap = sapply(countries, function(g)
+    coef(paper_awf(y19 & bins$code == g, z = 25))["W"])),
+  data.frame(group = "World",
+             prosperity_gap = coef(paper_awf(y19, z = 25))["W"])
+)
+rownames(pg) <- NULL
+knitr::kable(pg, digits = 1)
+```
+
+The region `OHI` is the paper's "Rest of the world".
+
+## Check every published value
+
+The package includes 71 values printed in the paper, with the number of
+decimals that the paper shows. The Stata example `test/awf_example.do` uses
+the same file. The code below checks that each awf estimate rounds to the
+published value:
+
+```{r check}
+ref <- utils::read.csv(system.file("extdata", "paper_values.csv",
+                                   package = "awf"))
+
+ref$awf <- vapply(seq_len(nrow(ref)), function(k) {
+  r <- ref[k, ]
+  rows <- bins$year == r$year & switch(r$scope,
+    world = TRUE, region = bins$region_code == r$key,
+    country = bins$code == r$key)
+  a <- paper_awf(rows, z = r$z)
+  switch(r$stat, ybar = a$ybar, pct_bc = a$pct_bc, unname(coef(a)[r$stat]))
+}, numeric(1))
+ref$match <- abs(ref$awf - ref$paper) <= 0.5 * 10^(-ref$decimals) + 1e-9
+
+c(values = nrow(ref), matching = sum(ref$match))
+knitr::kable(ref[, c("source", "key", "year", "z", "stat", "paper", "awf",
+                     "match")], digits = 3)
+```

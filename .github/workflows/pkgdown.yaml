@@ -1,0 +1,54 @@
+# Builds the pkgdown site from r/ and publishes it to GitHub Pages
+# (branch gh-pages) on every push to main.
+on:
+  push:
+    branches: [main]
+  release:
+    types: [published]
+  workflow_dispatch:
+
+name: pkgdown
+
+permissions: read-all
+
+jobs:
+  pkgdown:
+    runs-on: ubuntu-latest
+    concurrency:
+      group: pkgdown-${{ github.event_name != 'pull_request' || github.run_id }}
+    env:
+      GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: r-lib/actions/setup-pandoc@v2
+
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          use-public-rspm: true
+
+      - uses: r-lib/actions/setup-r-dependencies@v2
+        with:
+          working-directory: r
+          extra-packages: any::pkgdown, local::.
+          needs: website
+
+      - name: Download the paper's binned data
+        run: |
+          curl -sL -o "$RUNNER_TEMP/bins.dta" https://snapshots.owid.io/4b/16b3f0756675e086062f289cce64a7
+          echo "4b16b3f0756675e086062f289cce64a7  $RUNNER_TEMP/bins.dta" | md5sum -c -
+          echo "AWF_BINS=$RUNNER_TEMP/bins.dta" >> "$GITHUB_ENV"
+
+      - name: Build site
+        working-directory: r
+        run: pkgdown::build_site_github_pages(new_process = FALSE, install = FALSE)
+        shell: Rscript {0}
+
+      - name: Deploy to GitHub pages
+        uses: JamesIves/github-pages-deploy-action@v4.5.0
+        with:
+          clean: false
+          branch: gh-pages
+          folder: r/docs

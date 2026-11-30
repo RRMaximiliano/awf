@@ -16,6 +16,10 @@ program define awf, rclass
     BCP(numlist max=1 >0 <100)            ///
     ]
 
+  * Mark the sample first: if/in may refer to r() results of the caller,
+  * which the svyset query below overwrites.
+  marksample touse0
+
   * ---------------------------------------------------------------------------
   * Checks
   * ---------------------------------------------------------------------------
@@ -36,14 +40,19 @@ program define awf, rclass
     exit 119
   }
   local wvar "`r(wvar)'"
-  if "`wvar'" != "" {
-    local wexp         "[aw = `wvar']"
-    local weight_label "weighted"
+  local vce  "`r(vce)'"
+  local singleunit "`r(singleunit)'"
+  local postvar "`r(poststrata)'"
+  local postwt  "`r(postweight)'"
+  local calib   "`r(rake)'`r(regress)'"
+  local stagewts ""
+  if "`r(stages_wt)'" != "" {
+    forvalues k = 1/`r(stages_wt)' {
+      if "`r(weight`k')'" != "" local stagewts "`stagewts' `r(weight`k')'"
+    }
   }
-  else {
-    local wexp         ""
-    local weight_label "unweighted"
-  }
+  if "`wvar'`stagewts'`postvar'" != "" local weight_label "weighted"
+  else                                 local weight_label "unweighted"
 
   * keepvars must not overwrite variables that awf did not create
   local newvars "Z W censored C P I"
@@ -66,7 +75,47 @@ program define awf, rclass
   * ---------------------------------------------------------------------------
   * touse0: observations selected by if/in with nonmissing income
   * touse : observations used in estimation (the subpopulation)
-  marksample touse0
+  if "`bcp'" != "" & "`calib'" != "" {
+    display as error "bcp() cannot be combined with calibrated weights (svyset rake() or regress());"
+    display as error "use an absolute floor in bcn()."
+    exit 198
+  }
+
+  * Exclude observations that svy cannot use (missing weights, strata or
+  * PSUs) before anything, including the bcp() percentile, is computed.
+  svymarkout `touse0'
+
+  * The sampling weight svy estimates with: the pweight times any stage-level
+  * weights. With linearization, svy leaves zero-weight observations out of
+  * the subpopulation; with replicate weights they can still enter the
+  * replicates, so they are kept.
+  tempvar wfin
+  quietly gen double `wfin' = 1
+  foreach v in `wvar' `stagewts' {
+    quietly replace `wfin' = `wfin' * `v'
+  }
+  if inlist("`vce'", "", "linearized") {
+    quietly replace `touse0' = 0 if `wfin' == 0
+  }
+
+  * Weights for the bcp() percentile and the reported shares: the weights svy
+  * estimates with. With poststratification, svy rescales the sampling
+  * weights within each poststratum to the postweight() total over all
+  * observations in the design. With calibration (rake() or regress()) the
+  * calibrated weights are not available, so shares are not reported.
+  local wexp ""
+  if "`postvar'" != "" {
+    tempvar indesign wtot wps
+    quietly {
+      gen byte `indesign' = 1
+      svymarkout `indesign'
+      replace `wfin' = `wfin' * `indesign'
+      egen double `wtot' = total(`wfin'), by(`postvar')
+      gen double `wps' = `wfin' * `postwt' / `wtot'
+    }
+    local wexp "[aw = `wps']"
+  }
+  else if "`wvar'`stagewts'" != "" local wexp "[aw = `wfin']"
   tempvar touse y flag
   quietly gen byte `touse' = `touse0'
 
@@ -79,30 +128,33 @@ program define awf, rclass
   quietly count if `touse0' & `y' <= 0
   local N_nonpos = r(N)
 
-  local bc_value  = .
+  * The floor is kept in a scalar: a local macro would round it to about 16
+  * digits and could move observations at the percentile across it.
+  tempname bcv
+  scalar `bcv' = .
   local N_bc      = 0
   local N_dropped = 0
   local share     = 0
 
-  if "`bcn'" != "" local bc_value = `bcn'
+  if "`bcn'" != "" scalar `bcv' = `bcn'
 
   if "`bcp'" != "" {
     quietly _pctile `y' `wexp' if `touse0', p(`bcp')
-    local bc_value = r(r1)
-    if `bc_value' <= 0 {
-      display as error "Percentile `bcp' of {it:`varlist'} is `bc_value', so it cannot be used to bottom-code."
+    scalar `bcv' = r(r1)
+    if scalar(`bcv') <= 0 {
+      display as error "Percentile `bcp' of {it:`varlist'} is `=scalar(`bcv')', so it cannot be used to bottom-code."
       display as error "Specify a higher percentile in bcp(), or an absolute floor in bcn()."
       exit 498
     }
   }
 
-  if `bc_value' < . {
-    quietly gen byte `flag' = `y' < `bc_value' if `touse0'
+  if scalar(`bcv') < . {
+    quietly gen byte `flag' = `y' < scalar(`bcv') if `touse0'
     quietly count if `touse0' & `flag'
     local N_bc = r(N)
     quietly summarize `flag' `wexp' if `touse0', meanonly
     local share = 100 * r(mean)
-    quietly replace `y' = `bc_value' if `touse0' & `flag'
+    quietly replace `y' = scalar(`bcv') if `touse0' & `flag'
   }
   else if `N_nonpos' > 0 {
     quietly gen byte `flag' = `y' <= 0 if `touse0'
@@ -111,6 +163,10 @@ program define awf, rclass
     quietly replace `touse' = 0 if `flag'
     local N_dropped = `N_nonpos'
   }
+
+  if "`calib'" != "" local share = .
+  if missing(`share') local sharetxt ""
+  else local sharetxt " (`: display %4.2f `share''% of the `weight_label' sample)"
 
   quietly count if `touse'
   if r(N) == 0 error 2000
@@ -134,7 +190,15 @@ program define awf, rclass
   * W, C, P are means of individual contributions. I = ybar * mean(1/y);
   * its variance is obtained by the delta method from the joint survey
   * variance of ybar and mean(1/y).
-  quietly svy, subpop(`touse'): mean `W' `C' `P' `y' `yinv'
+  * Replicate-weight designs: svy keeps replicate estimates in float precision
+  * unless they are saved as double, which moves standard errors in the 7th
+  * significant digit.
+  local svyopts "subpop(`touse')"
+  if !inlist("`vce'", "", "linearized") {
+    tempfile reps
+    local svyopts "`svyopts' saving(`reps', double)"
+  }
+  quietly svy, `svyopts': mean `W' `C' `P' `y' `yinv'
 
   tempname b0 V0 G b V ybar
   matrix `b0' = e(b)
@@ -145,12 +209,18 @@ program define awf, rclass
   local N_pop = e(N_subpop)
   local N_des = e(N)
   quietly gen byte `esample' = e(sample) & `touse'
+  * With singleunit(missing), svy cannot estimate the variance when a stratum
+  * has a single sampling unit; it leaves e(V) at zero and sets e(singleton).
+  local novar = e(singleton) == 1 & inlist("`singleunit'", "", "missing")
 
   matrix `G' = (1,0,0,0,0 \ 0,1,0,0,0 \ 0,0,1,0,0 \ 0,0,0,0,0)
   matrix `G'[4,4] = `b0'[1,5]
   matrix `G'[4,5] = `b0'[1,4]
   matrix `b' = (`b0'[1,1], `b0'[1,2], `b0'[1,3], `b0'[1,4] * `b0'[1,5])
   matrix `V' = `G' * `V0' * `G''
+  * The variance of I can come out marginally negative from rounding when it
+  * is zero (for example, when y takes two values); it is never negative.
+  if `V'[4,4] < 0 matrix `V'[4,4] = 0
   matrix colnames `b' = W C P I
   matrix colnames `V' = W C P I
   matrix rownames `V' = W C P I
@@ -158,6 +228,12 @@ program define awf, rclass
   tempname bpost Vpost
   matrix `bpost' = `b'
   matrix `Vpost' = `V'
+  if `novar' {
+    matrix `V' = J(4, 4, .)
+    matrix colnames `V' = W C P I
+    matrix rownames `V' = W C P I
+    local Vpost "."
+  }
   awf_post `bpost' `Vpost' `esample' `N_sub' `df' `varlist' `z' `ybar' `N_pop' `N_des'
 
   * ---------------------------------------------------------------------------
@@ -172,6 +248,10 @@ program define awf, rclass
     _col(49) as text "Design df" _col(67) "= " as result %10.0fc `df'
   display ""
   ereturn display
+  if `novar' {
+    display as error "Note: standard errors cannot be estimated because a stratum has a single sampling unit;"
+    display as error "see the singleunit() option of {help svyset}."
+  }
 
   if "`nonotes'" == "" {
     local url "https://documents.worldbank.org/en/publication/documents-reports/documentdetail/099934305302318791/idu0325015fc0a4d6046420afe405cb6b6a87b0b"
@@ -185,21 +265,22 @@ program define awf, rclass
   }
 
   if `N_dropped' > 0 {
-    display as error _newline "Warning: `N_dropped' observations (" %4.2f `share' "% of the `weight_label' sample) have {it:`varlist'} <= 0" ///
+    display as error _newline "Warning: `N_dropped' observations`sharetxt' have {it:`varlist'} <= 0" ///
       _newline "and were excluded from the analysis, so the indices describe the population with positive {it:`varlist'}." ///
       _newline "To keep them, bottom-code {it:`varlist'} with bcn() (an absolute floor; Kraay et al. 2023 use \$0.50/day in 2017 PPP)" ///
       _newline "or bcp() (a percentile)."
   }
 
   if "`bcn'" != "" & `N_bc' > 0 {
-    display as error _newline "Warning: `N_bc' observations (" %4.2f `share' "% of the `weight_label' sample) have {it:`varlist'} < `bc_value'," ///
-      _newline "including `N_nonpos' with {it:`varlist'} <= 0; all of them were bottom-coded to `bc_value'."
+    display as error _newline "Warning: `N_bc' observations`sharetxt' have {it:`varlist'} < `=scalar(`bcv')'," ///
+      _newline "including `N_nonpos' with {it:`varlist'} <= 0; all of them were bottom-coded to `=scalar(`bcv')'."
   }
 
   if "`bcp'" != "" & `N_bc' > 0 {
-    display as error _newline "Warning: `N_bc' observations (" %4.2f `share' "% of the `weight_label' sample) have {it:`varlist'} < `bc_value'," ///
-      _newline "including `N_nonpos' with {it:`varlist'} <= 0; all of them were bottom-coded to `bc_value'," ///
-      _newline "which is percentile `bcp' of the `weight_label' distribution of {it:`varlist'}."
+    display as error _newline "Warning: `N_bc' observations`sharetxt' have {it:`varlist'} < `=scalar(`bcv')'," ///
+      _newline "including `N_nonpos' with {it:`varlist'} <= 0; all of them were bottom-coded to `=scalar(`bcv')'," ///
+      _newline "which is percentile `bcp' of the `weight_label' distribution of {it:`varlist'}." ///
+      _newline "The floor is estimated from the sample but treated as fixed in the standard errors."
   }
 
   * ---------------------------------------------------------------------------
@@ -267,7 +348,7 @@ program define awf, rclass
   else               return scalar pct_dropped = 0
   if `N_bc' > 0      return scalar pct_bc      = `share'
   else               return scalar pct_bc      = 0
-  return scalar bc_value  = `bc_value'
+  return scalar bc_value  = scalar(`bcv')
   return matrix b         = `b', copy
   return matrix V         = `V', copy
 end
@@ -279,6 +360,7 @@ program define awf_post, eclass
   args b V esample N df depvar z ybar N_pop N_design
   if missing(`df') local dofopt ""
   else              local dofopt "dof(`df')"
+  if "`V'" == "." local V ""
   ereturn post `b' `V', esample(`esample') obs(`N') `dofopt' depname(`depvar')
   ereturn scalar z        = `z'
   ereturn scalar ybar     = scalar(`ybar')

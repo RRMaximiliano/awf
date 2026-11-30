@@ -211,13 +211,24 @@ forvalues r = 1/10 {
 }
 svyset [pw = wt], jkrweight(jk*) vce(jackknife) mse
 gen double w_i = 300 / y
-quietly svy: mean w_i
+tempfile reps
+quietly svy, saving(`reps', double): mean w_i
 local bW  = _b[w_i]
 local seW = _se[w_i]
+* Jackknife SE by hand: 0.9 x sum of squared deviations from the full-sample
+* estimate (mse), with the replicate estimates in double precision
+summarize w_i [aw = wt], meanonly
+local th = r(mean)
+local ss = 0
+forvalues r = 1/10 {
+  summarize w_i [aw = jk`r'], meanonly
+  local ss = `ss' + (r(mean) - `th')^2
+}
+assert reldif(`seW', sqrt(0.9 * `ss')) < `tol'
 awf y, z(300) nonotes
 assert reldif(r(mean_W), `bW')  < `tol'
 assert reldif(r(se_W),   `seW') < `tol'
-display as result "PASS 9: replicate-weight designs"
+display as result "PASS 9: replicate-weight designs (double-precision replicates)"
 
 * ------------------------------------------------------------------------------
 * 10. Same numbers as the replication code of Kraay et al. (2023)
@@ -261,5 +272,162 @@ forvalues k = 1/4 {
   assert reldif(r(mean_I), KRAAY[`k', 4]) < `tol'
 }
 display as result "PASS 10: matches the formulas in the paper's replication code"
+
+* ------------------------------------------------------------------------------
+* 11. Edge cases found by the council review
+* ------------------------------------------------------------------------------
+* Observations svy cannot use (missing PSU) do not set the bcp() floor and get
+* no contributions with keepvars
+clear
+input y w psu
+1 1 1
+4 1 2
+9 1 3
+1000 100 .
+end
+svyset psu [pw = w]
+awf y, z(10) bcp(50) nonotes keepvars
+assert r(bc_value) == 4 & r(N) == 3
+assert reldif(r(mean_W), (10/4 + 10/4 + 10/9) / 3) < `tol'
+assert missing(W[4])
+
+* A stratum with a single PSU under singleunit(missing): standard errors are
+* missing, as in svy, not zero
+clear
+input y str psu
+1 1 1
+2 1 2
+3 2 3
+4 3 4
+end
+svyset psu, strata(str)
+awf y, z(5) nonotes
+assert !missing(r(mean_W)) & missing(r(se_W)) & missing(r(lb_W))
+
+* A zero variance of I (two income values) gives a zero standard error
+clear
+input y
+2
+2
+10
+10
+end
+svyset _n
+awf y, z(8) nonotes
+assert reldif(r(mean_I), 1.8) < `tol' & r(se_I) == 0
+
+* A subpopulation that misses whole strata: df omits those strata, as in svy
+make_survey
+gen byte sub = str <= 2
+gen double w_i = 300 / y
+quietly svy, subpop(sub): mean w_i
+local df = e(df_r)
+drop w_i sub
+awf y if str <= 2, z(300) nonotes
+assert r(df) == `df' & r(df) == 27
+* Zero weights: such observations are outside the svy sample and are not
+* counted; with poststratification, bcp() uses the poststratified weights
+make_survey
+replace y  = -1 in 1/3
+replace wt = 0  in 1/5
+gen byte   grp   = mod(_n, 3)
+gen double pstot = cond(grp == 0, 3000, cond(grp == 1, 2000, 4000))
+awf y, z(300) nonotes
+assert r(N_nonpos) == 0 & r(N_dropped) == 0 & r(N) == 1995
+svyset psu [pw = wt], strata(str) poststrata(grp) postweight(pstot)
+egen double sw = total(wt), by(grp)
+gen double wps = wt * pstot / sw
+_pctile y [aw = wps] if wt > 0, p(5)
+local p5 = r(r1)
+gen double w_bc = 300 / max(y, `p5')
+gen byte inside = wt > 0
+quietly svy, subpop(inside): mean w_bc
+local bW = _b[w_bc]
+awf y, z(300) bcp(5) nonotes
+assert reldif(r(bc_value), `p5') < `tol'
+assert reldif(r(mean_W), `bW') < `tol'
+display as result "PASS 11: edge cases (svy sample, zero weights, poststrata, single-PSU strata, zero variance, df)"
+
+* ------------------------------------------------------------------------------
+* 12. More survey designs (council round 2)
+* ------------------------------------------------------------------------------
+* BRR: a row with zero full-sample weight but positive replicate weights
+* stays in the replicates, as in svy
+clear
+input y w r1 r2 r3 r4
+1 1 0 1 1 1
+2 1 1 0 1 1
+4 0 1 1 0 1
+8 1 1 1 1 0
+end
+svyset [pw = w], brrweight(r1-r4) vce(brr) mse
+gen double w_i = 8 / y
+gen byte one = 1
+tempfile reps
+quietly svy, subpop(one) saving(`reps', double): mean w_i
+local seW = _se[w_i]
+awf y, z(8) nonotes
+assert reldif(r(se_W), `seW') < `tol'
+
+* Stage-level weights: bcp() uses their product, and rows with a zero stage
+* weight are outside the sample
+clear
+input y w1 w2 psu ssu
+1 50 1 1 1
+2 50 1 1 2
+9 1 1 2 3
+20 2 1 2 4
+5 1 0 3 5
+3 1 1 3 6
+end
+svyset psu, weight(w1) || ssu, weight(w2)
+gen double wf = w1 * w2
+_pctile y [aw = wf] if wf > 0, p(60)
+local p60 = r(r1)
+awf y, z(10) bcp(60) nonotes keepvars
+assert reldif(r(bc_value), `p60') < `tol' & r(N) == 5 & missing(W[5])
+
+* Calibrated weights: bcp() is refused; bcn() runs and reports no share
+clear
+set obs 40
+gen y = _n
+gen grp = mod(_n, 2)
+gen double w = 1 + mod(_n, 3)
+svyset _n [pw = w], rake(i.grp, totals(_cons=100 0.grp=40 1.grp=60))
+capture awf y, z(10) bcp(5) nonotes
+assert _rc == 198
+awf y, z(10) bcn(3) nonotes
+assert r(N_bc) == 2 & missing(r(pct_bc))
+* The bcp() floor is used at full precision: observations at the percentile
+* are not bottom-coded
+clear
+set seed 7
+set obs 400
+gen double y = exp(rnormal(1, 1))
+gen double w = runiformint(1, 50)
+gen psu = ceil(_n / 10)
+gen str = mod(psu, 5)
+svyset psu [pw = w], strata(str)
+forvalues p = 1/60 {
+  quietly _pctile y [aw = w], p(`p')
+  scalar floor = r(r1)
+  quietly count if y < scalar(floor)
+  local n = r(N)
+  quietly awf y, z(10) bcp(`p') nonotes
+  assert r(N_bc) == `n' & r(bc_value) == scalar(floor)
+}
+* if may use the caller's r() results, which awf must not overwrite first
+clear
+input y
+1
+2
+5
+10
+end
+svyset _n
+summarize y, detail
+awf y if y < r(p50), z(8) nonotes
+assert r(N) == 2 & reldif(r(mean_W), (8 + 4) / 2) < `tol'
+display as result "PASS 12: replicate zero weights, stage weights, calibration, exact floor, r() in if"
 
 display as result _newline "All awf checks passed."

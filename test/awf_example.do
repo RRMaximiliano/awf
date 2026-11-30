@@ -12,6 +12,7 @@
 * ------------------------------------------------------------------------------
 clear all
 set more off
+set linesize 120
 set seed 20231222
 
 * Use the local copy of the ado file
@@ -32,99 +33,74 @@ if _rc {
 checksum "${awf_bins}"
 assert r(checksum) == 2248026574 & r(filelen) == 143888715
 
-* Each comparison posts awf's estimate next to the value printed in the paper.
-* A comparison matches when awf's estimate rounds to the paper's value at the
-* number of decimals the paper reports.
+* The published values are in reference/paper_values.csv, shared with the R
+* package's tests. Each row gives the table, the population (world, a region,
+* or a country), the year, z, the statistic, the value printed in the paper,
+* and the number of decimals printed. A value matches when awf's estimate
+* rounds to the printed value at that number of decimals.
+import delimited "reference/paper_values.csv", clear varnames(1) ///
+  stringcols(1 2 3 6) asdouble
+local K = _N
+forvalues k = 1/`K' {
+  foreach v in source scope key year z stat paper decimals {
+    local `v'`k' = `v'[`k']
+  }
+}
+
 tempfile cmp
 tempname post
-postfile `post' str10 table str24 row str10 stat double(paper awf) byte decimals ///
-  using `cmp'
+postfile `post' str12 source str8 scope str4 key int year double z str6 stat ///
+  double(paper awf se df) byte decimals using `cmp'
 
-capture program drop paper_row
-program define paper_row
-  args post table row stat paper awf decimals
-  post `post' ("`table'") ("`row'") ("`stat'") (`paper') (`awf') (`decimals')
-end
-
-* The paper's settings: population weights and a $0.50 per day floor
+* The paper's settings: population weights and a $0.50 per day floor.
+* Each population is kept on its own, which gives the same point estimates as
+* -if- and is faster.
 use "${awf_bins}", clear
-svyset [pw = pop]
-
-* Table 3.1: global distribution, 1990 and 2019
-foreach yr in 1990 2019 {
-  if `yr' == 1990 local paper "2.95 11.6 5.02 3.15 2.15 1.31 0.31"
-  if `yr' == 2019 local paper "1.36 18.0 3.58 1.66 0.66 1.05 0.05"
-  tokenize `paper'
-  quietly awf welf if year == `yr', z(6.85) bcn(0.5) nonotes
-  paper_row `post' "Table 3.1" "World `yr'" "W, z=6.85" `1' r(mean_W) 2
-  paper_row `post' "Table 3.1" "World `yr'" "Mean"      `2' r(ybar)   1
-  paper_row `post' "Table 3.1" "World `yr'" "I"         `3' r(mean_I) 2
-  paper_row `post' "Table 3.1" "World `yr'" "C, z=6.85" `4' r(mean_C) 2
-  paper_row `post' "Table 3.1" "World `yr'" "P, z=6.85" `5' r(mean_P) 2
-  quietly awf welf if year == `yr', z(2.15) bcn(0.5) nonotes
-  paper_row `post' "Table 3.1" "World `yr'" "C, z=2.15" `6' r(mean_C) 2
-  paper_row `post' "Table 3.1" "World `yr'" "P, z=2.15" `7' r(mean_P) 2
+forvalues k = 1/`K' {
+  if "`scope`k''" == "world"   local cond "year == `year`k''"
+  if "`scope`k''" == "region"  local cond `"region_code == "`key`k''" & year == `year`k''"'
+  if "`scope`k''" == "country" local cond `"code == "`key`k''" & year == `year`k''"'
+  preserve
+    quietly keep if `cond'
+    svyset [pw = pop]
+    quietly awf welf, z(`z`k'') bcn(0.5) nonotes
+    tempname value se
+    scalar `se' = .
+    if "`stat`k''" == "ybar"        scalar `value' = r(ybar)
+    else if "`stat`k''" == "pct_bc" scalar `value' = r(pct_bc)
+    else {
+      scalar `value' = r(mean_`stat`k'')
+      scalar `se'    = r(se_`stat`k'')
+    }
+    local df = r(df)
+  restore
+  post `post' ("`source`k''") ("`scope`k''") ("`key`k''") (`year`k'') (`z`k'') ///
+    ("`stat`k''") (`paper`k'') (scalar(`value')) (scalar(`se')) (`df') (`decimals`k'')
 }
-
-* Section 3.1: the floor bottom-codes 0.3% of the population in 2019
-quietly awf welf if year == 2019, z(25) bcn(0.5) nonotes
-paper_row `post' "Sec. 3.1" "World 2019" "% floored" 0.3 r(pct_bc) 1
-
-* Section 4.3: prosperity gap (W at z = $25), 1990
-quietly awf welf if year == 1990, z(25) bcn(0.5) nonotes
-paper_row `post' "Sec. 4.3" "World 1990" "W, z=25" 10.8 r(mean_W) 1
-
-* Table 3.2: country comparisons (W, Mean, I, C, P)
-local t32 `" "BFA 2018 2.15 0.82 4.85 1.85 1.15 0.15" "MLI 2018 2.15 0.66 4.77 1.47 1.05 0.05" "COL 2019 6.85 1.14 15.6 2.59 1.47 0.47" "PER 2019 6.85 0.92 13.9 1.86 1.26 0.26" "FRA 2019 25 0.58 58.9 1.36 1.04 0.04" "USA 2019 25 0.93 83.6 3.09 1.46 0.46" "'
-foreach r of local t32 {
-  tokenize `r'
-  quietly awf welf if code == "`1'" & year == `2', z(`3') bcn(0.5) nonotes
-  paper_row `post' "Table 3.2" "`1' `2'" "W, z=`3'" `4' r(mean_W) 2
-  paper_row `post' "Table 3.2" "`1' `2'" "Mean"     `5' r(ybar)   2
-  paper_row `post' "Table 3.2" "`1' `2'" "I"        `6' r(mean_I) 2
-  paper_row `post' "Table 3.2" "`1' `2'" "C, z=`3'" `7' r(mean_C) 2
-  paper_row `post' "Table 3.2" "`1' `2'" "P, z=`3'" `8' r(mean_P) 2
-}
-* Table 3.2 reports the means of Colombia, Peru, France and the US to 1 decimal
-* (15.6, 13.9, 58.9, 83.6); a 2-decimal check would be stricter than the paper.
-
-* Table 4.1: prosperity gap in 2019, regions, selected countries, world
-keep if year == 2019
-local t41 `" "EAP 3.2" "ECA 2.5" "LAC 3.5" "MNA 5.0" "SAS 6.7" "SSA 11.4" "OHI 0.8" "'
-foreach r of local t41 {
-  tokenize `r'
-  quietly awf welf if region_code == "`1'", z(25) bcn(0.5) nonotes
-  paper_row `post' "Table 4.1" "Region `1'" "W, z=25" `2' r(mean_W) 1
-}
-local t41 `" "BFA 9.3" "BGD 6.5" "BOL 2.5" "BRA 3.6" "CHN 2.8" "COL 4.2" "DEU 0.5" "ETH 8.2" "FRA 0.6" "IDN 5.2" "IND 6.9" "JPN 0.8" "MLI 7.3" "NGA 10.1" "PER 3.4" "USA 0.9" "ZAF 7.8" "'
-foreach r of local t41 {
-  tokenize `r'
-  quietly awf welf if code == "`1'", z(25) bcn(0.5) nonotes
-  paper_row `post' "Table 4.1" "`1'" "W, z=25" `2' r(mean_W) 1
-}
-quietly awf welf, z(25) bcn(0.5) nonotes
-paper_row `post' "Table 4.1" "World" "W, z=25" 5.0 r(mean_W) 1
 postclose `post'
 
-preserve
-  use `cmp', clear
-  * Means printed with 1 decimal in Table 3.2
-  replace decimals = 1 if table == "Table 3.2" & stat == "Mean" & paper >= 10
-  gen double awf_rounded = round(awf, 10^(-decimals))
-  gen byte   match = abs(awf - paper) <= 0.5 * 10^(-decimals) + 1e-9
-  format paper awf_rounded %6.2f
-  format awf %10.5f
-  list table row stat paper awf awf_rounded match, clean noobs abbreviate(11)
-  count if !match
-  display as result _newline "Published values compared: " _N "; matching: " _N - r(N)
-  assert match
-restore
+use `cmp', clear
+gen double awf_rounded = round(awf, 10^(-decimals))
+gen byte   match = abs(awf - paper) <= 0.5 * 10^(-decimals) + 1e-9
+format paper awf_rounded %6.2f
+format awf %10.5f
+format z %5.2f
+list source key year z stat paper awf awf_rounded match, clean noobs abbreviate(11)
+count if !match
+display as result _newline "Published values compared: " _N "; matching: " _N - r(N)
+assert match
 display as result "awf reproduces every published value checked."
+
+* Save Stata's exact results; the R package's test-paper.R must reproduce
+* them (estimates and standard errors to 1e-10), so that both languages give
+* the same numbers on the paper's data, not only the same rounded values.
+export delimited source scope key year z stat awf se df ///
+  using "r/tests/testthat/fixtures/stata_paper.csv", replace
 
 * ------------------------------------------------------------------------------
 * Part 2. Options, on the 2019 distribution of Zambia (z = $2.15)
 * ------------------------------------------------------------------------------
-keep if code == "ZMB"
+use if code == "ZMB" & year == 2019 using "${awf_bins}", clear
 svyset [pw = pop]
 
 * No floor, the paper's $0.50 floor, and a percentile floor

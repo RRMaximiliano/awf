@@ -1,0 +1,7 @@
+^LICENSE\.md$
+^_pkgdown\.yml$
+^docs$
+^pkgdown$
+^vignettes/articles$
+^README\.Rmd$
+^\.lintr$

@@ -1,0 +1,176 @@
+---
+title: "Get started with awf"
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{Get started with awf}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+```{r, include = FALSE}
+knitr::opts_chunk$set(collapse = TRUE, comment = "#>")
+```
+
+In this tutorial, you estimate the prosperity gap and the other indices of
+Kraay et al. (2023) from a household survey. You then choose a floor for low
+incomes, estimate the indices for a subpopulation, and look at each
+household's contribution.
+
+Each index is an average of ratios. W, for example, reads as "on average,
+incomes must be multiplied by W to reach z".
+
+```{r setup}
+library(awf)
+library(survey)
+```
+
+## Create a survey design
+
+Simulate a household survey with 60 clusters in 6 strata and unequal
+sampling weights. Income is in dollars per person per day, and six
+households report zero income.
+
+```{r}
+set.seed(2023)
+hh <- data.frame(
+  income  = round(exp(rnorm(600, log(8), 1)), 2),
+  weight  = sample(50:150, 600, replace = TRUE),
+  psu     = rep(1:60, each = 10),
+  stratum = rep(1:6, each = 100),
+  urban   = rbinom(600, 1, 0.4)
+)
+hh$income[1:6] <- 0
+des <- svydesign(ids = ~psu, strata = ~stratum, weights = ~weight, data = hh)
+```
+
+## Estimate the four indices
+
+Estimate the indices with a reference income of $25 per day and the paper's
+floor of $0.50:
+
+```{r}
+res <- awf(des, ~income, z = 25, bcn = 0.5)
+res
+```
+
+The message reports how many incomes were set to the floor. The table shows
+each index with its standard error and 95% confidence interval:
+
+- W, from Equation 1, is the mean of z/y. On average, incomes must be
+  multiplied by `r round(coef(res)["W"], 1)` to reach $25 a day. With z set
+  to $25 per day in 2017 PPP dollars, W is the World Bank's prosperity gap.
+- C, from Equation 2, is W after incomes above z are set to z. People at or
+  above z count as 1, so C is a poverty measure.
+- P, from Equation 3, is C − 1. It is the average growth rate needed to
+  reach z. People at or above z count as 0.
+- I, from Equation 6, is the mean of ȳ/y. It equals 1 when all incomes are
+  equal.
+
+The indices satisfy W = (z/ȳ) × I. Check it with the results:
+
+```{r}
+b <- coef(res)
+c(W = unname(b["W"]), `(z/ybar) x I` = 25 / res$ybar * unname(b["I"]))
+```
+
+The two numbers are equal.
+
+## Choose a floor for low incomes
+
+The indices divide z by each income, so they are undefined at zero income,
+and incomes close to zero dominate them. Kraay et al. (2023, Section 3.1)
+set every income below $0.50 per day to $0.50, in 2017 PPP dollars. Use
+`bcn = 0.5` for income in those units. For income in other units, convert
+the floor into those units.
+
+Compare the paper's floor with the default, which excludes incomes at or
+below zero:
+
+```{r}
+# With the paper's floor: the number of incomes set to $0.50
+awf(des, ~income, z = 25, bcn = 0.5)$n_bc
+
+# Without a floor: the number of households excluded
+awf(des, ~income, z = 25)$n_dropped
+```
+
+Without a floor, `awf()` also prints a warning. The indices then describe
+only households with positive income.
+
+W and C give the most weight to the lowest incomes, so the floor matters.
+Report it with your results, and check how much the indices change with it:
+
+```{r}
+sens <- rbind(
+  `bcn = 0.25` = coef(awf(des, ~income, z = 25, bcn = 0.25, quiet = TRUE)),
+  `bcn = 0.50` = coef(awf(des, ~income, z = 25, bcn = 0.5,  quiet = TRUE)),
+  `bcn = 1.00` = coef(awf(des, ~income, z = 25, bcn = 1,    quiet = TRUE)),
+  `bcp = 2`    = coef(awf(des, ~income, z = 25, bcp = 2,    quiet = TRUE))
+)
+round(sens, 3)
+```
+
+The last row sets the floor at the 2nd percentile of income. Use `bcp` only
+for checks like this one. Its floor comes from the same sample, but its
+standard errors treat the floor as fixed.
+
+## Estimate the indices for a subpopulation
+
+Use `subset` for a subpopulation. It is the equivalent of `if` in Stata.
+Households outside the subpopulation still contribute to the design, so the
+estimate is a domain estimate:
+
+```{r}
+awf(des, ~income, z = 25, bcn = 0.5, subset = urban == 1, quiet = TRUE)
+```
+
+The number of observations is now the number of urban households. As in
+Stata, the degrees of freedom count the PSUs in the strata that contain the
+subpopulation.
+
+## Use the standard errors
+
+W, C, and P are survey means, from `survey::svymean()`. The standard error
+of I also accounts for the estimation of ȳ, by the delta method. Designs
+with replicate weights, from `svrepdesign()`, work the same way.
+
+Get confidence intervals at another level, and the variance matrix:
+
+```{r}
+confint(res, level = 0.90)
+vcov(res)
+```
+
+Build a confidence interval for the log of the prosperity gap:
+
+```{r}
+est <- svycontrast(
+  structure(coef(res), var = vcov(res), class = "svystat"),
+  quote(log(W))
+)
+est
+```
+
+## Look at each household's contribution
+
+`awf_contributions()` returns each household's contribution to each index.
+It uses the same estimation sample and floor as `awf()`:
+
+```{r}
+k <- awf_contributions(des, ~income, z = 25, bcn = 0.5)
+head(k)
+plot(k$y, k$W, log = "xy", pch = 20, cex = 0.6,
+     xlab = "Income after the floor (dollars per day)",
+     ylab = "Contribution to W, z/y")
+abline(h = 1, v = 25, lty = 2)
+```
+
+Each point is a household. Households below $25 a day, left of the dashed
+vertical line, contribute more than 1 to W. Their contributions rise as
+their incomes fall.
+
+## Reference
+
+Kraay, A., C. Lakner, B. Özler, B. Decerf, D. Jolliffe, O. Sterck, and
+N. Yonzan (2023). A New Distribution Sensitive Index for Measuring Welfare,
+Poverty, and Inequality. World Bank Policy Research Working Paper 10470.
