@@ -1,0 +1,64 @@
+---
+title: "Using awf in Stata"
+---
+
+The Stata command `awf` estimates the same indices with the same rules as
+the R function, and the two agree to numerical precision.
+
+## Installation
+
+```stata
+net install awf, from("https://raw.githubusercontent.com/rrmaximiliano/awf/main") replace
+help awf
+```
+
+## Syntax
+
+```stata
+awf varname [if] [in], z(#) [bcn(#) bcp(#) keepvars dotplot nonotes]
+```
+
+The data must be declared with `svyset`; weights, strata, clusters, and
+replicate weights are taken from the design. For unweighted data from a
+simple random sample, type `svyset _n`.
+
+| Stata | R | Meaning |
+|---|---|---|
+| `z(#)` | `z =` | reference income |
+| `bcn(#)` | `bcn =` | absolute floor for bottom coding |
+| `bcp(#)` | `bcp =` | percentile floor for bottom coding |
+| `if` / `in` | `subset =` | subpopulation (domain estimate) |
+| `keepvars` | `awf_contributions()` | individual contributions |
+| `dotplot` | `plot()` of `awf_contributions()` | contributions against income |
+| `svyset` | `svydesign()`, `svrepdesign()` | survey design |
+
+## Example
+
+```stata
+svyset psu [pw = weight], strata(stratum)
+
+* Prosperity gap with the paper's floor of $0.50 per day
+awf income, z(25) bcn(0.5)
+
+* A subpopulation
+awf income if urban == 1, z(25) bcn(0.5)
+
+* Results are stored in r() and posted in e()
+display r(mean_W) "  " r(se_W) "  [" r(lb_W) ", " r(ub_W) "]"
+nlcom ln(_b[W])
+```
+
+## Stored results
+
+`r(mean_X)`, `r(se_X)`, `r(lb_X)`, `r(ub_X)`, and `r(pval_X)` for
+X = W, C, P, I; `r(ybar)`, `r(z)`, `r(N)`, `r(N_pop)`, `r(df)`,
+`r(N_nonpos)`, `r(N_dropped)`, `r(pct_dropped)`, `r(N_bc)`, `r(pct_bc)`,
+`r(bc_value)`; matrices `r(b)` and `r(V)`; and `e(b)`, `e(V)`,
+`e(sample)`, `e(df_r)`.
+
+## Reproducing the paper in Stata
+
+`test/awf_example.do` in the repository recomputes the 71 published values
+in `reference/paper_values.csv`, and `test/replicate_paper.do` compares the
+command with every value saved by the paper's replication package. Both
+download their inputs on first use.

@@ -1,0 +1,132 @@
+---
+title: "Get started with awf"
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{Get started with awf}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+```{r, include = FALSE}
+knitr::opts_chunk$set(collapse = TRUE, comment = "#>")
+```
+
+awf estimates the four indices proposed by Kraay et al. (2023). Each
+index is an average of ratios, so it is measured in the units of a growth
+factor: "on average, incomes must be multiplied by W to reach z".
+
+```{r setup}
+library(awf)
+library(survey)
+```
+
+## A survey
+
+We simulate a household survey with 60 clusters in 6 strata and unequal
+sampling weights. Income is in dollars per person per day.
+
+```{r}
+set.seed(2023)
+hh <- data.frame(
+  income  = round(exp(rnorm(600, log(8), 1)), 2),
+  weight  = sample(50:150, 600, replace = TRUE),
+  psu     = rep(1:60, each = 10),
+  stratum = rep(1:6, each = 100),
+  urban   = rbinom(600, 1, 0.4)
+)
+hh$income[1:6] <- 0
+des <- svydesign(ids = ~psu, strata = ~stratum, weights = ~weight, data = hh)
+```
+
+## The four indices
+
+```{r}
+res <- awf(des, ~income, z = 25, bcn = 0.5)
+res
+```
+
+- **W** (Equation 1) is the mean of z/y: incomes must on average be
+  multiplied by `r round(coef(res)["W"], 1)` to reach $25 a day. With
+  z = $25 per day in 2017 PPP, W is the World Bank's prosperity gap.
+- **C** (Equation 2) is W after top-coding incomes at z, so people at or
+  above z count as 1. It is a poverty measure.
+- **P** (Equation 3) is C − 1, the average growth rate needed to reach z,
+  zero for people at or above z.
+- **I** (Equation 6) is the mean of ȳ/y. It equals 1 when all incomes are
+  equal, and W = (z/ȳ) × I:
+
+```{r}
+b <- coef(res)
+c(W = unname(b["W"]), `(z/ybar) x I` = 25 / res$ybar * unname(b["I"]))
+```
+
+## Low incomes
+
+Because the indices average z/y, they are undefined at y = 0 and dominated
+by incomes close to zero. There are three choices:
+
+```{r}
+# Default: exclude y <= 0 (the indices then describe people with y > 0)
+awf(des, ~income, z = 25)$n_dropped
+
+# An absolute floor, as in the paper ($0.50 per day in 2017 PPP)
+awf(des, ~income, z = 25, bcn = 0.5)$n_bc
+
+# A percentile of the weighted income distribution
+awf(des, ~income, z = 25, bcp = 2)$bc_value
+```
+
+The floor matters for W and C, because they give most weight to the
+lowest incomes. Report it with the results.
+
+## Subpopulations
+
+Use `subset`, the equivalent of `if` in Stata. The estimate is a domain
+estimate: observations outside the subpopulation still contribute to the
+design, and the degrees of freedom are those of the full design.
+
+```{r}
+awf(des, ~income, z = 25, bcn = 0.5, subset = urban == 1, quiet = TRUE)
+```
+
+## Standard errors and inference
+
+W, C, and P are survey means of individual contributions, estimated with
+`survey::svymean()`. The standard error of I also accounts for the
+estimation of ȳ, by the delta method. Replicate-weight designs from
+`svrepdesign()` work the same way. The results support the usual methods:
+
+```{r}
+confint(res, level = 0.90)
+vcov(res)
+```
+
+For example, a confidence interval for the log of the prosperity gap:
+
+```{r}
+est <- svycontrast(
+  structure(coef(res), var = vcov(res), class = "svystat"),
+  quote(log(W))
+)
+est
+```
+
+## Individual contributions
+
+`awf_contributions()` returns each person's contribution to each index,
+after the same sample rules and bottom coding:
+
+```{r}
+k <- awf_contributions(des, ~income, z = 25, bcn = 0.5)
+head(k)
+plot(k$y, k$W, log = "xy", pch = 20, cex = 0.6,
+     xlab = "Income (dollars per day, bottom-coded)",
+     ylab = "Contribution to W, z/y")
+abline(h = 1, v = 25, lty = 2)
+```
+
+## Reference
+
+Kraay, A., C. Lakner, B. Özler, B. Decerf, D. Jolliffe, O. Sterck, and
+N. Yonzan (2023). A New Distribution Sensitive Index for Measuring Welfare,
+Poverty, and Inequality. World Bank Policy Research Working Paper 10470.

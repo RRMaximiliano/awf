@@ -1,0 +1,36 @@
+url: https://www.rrmaximiliano.com/awf/
+
+template:
+  bootstrap: 5
+  bslib:
+    primary: "#0b5394"
+
+navbar:
+  structure:
+    left: [intro, reference, articles, news]
+    right: [search, github]
+  components:
+    articles:
+      text: Articles
+      menu:
+      - text: Reproducing Kraay et al. (2023)
+        href: articles/reproduce-paper.html
+      - text: Using awf in Stata
+        href: articles/stata.html
+
+reference:
+- title: Estimation
+  contents:
+  - awf
+  - awf_contributions
+- title: Results
+  contents:
+  - awf-methods
+
+articles:
+- title: Articles
+  navbar: ~
+  contents:
+  - awf
+  - articles/reproduce-paper
+  - articles/stata

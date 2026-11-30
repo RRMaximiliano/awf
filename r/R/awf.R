@@ -1,0 +1,382 @@
+#' Distribution-sensitive welfare, poverty, and inequality indices
+#'
+#' Estimates the four indices of Kraay et al. (2023) for an income (or
+#' consumption) variable and a reference income `z`, with standard errors
+#' that follow the survey design:
+#'
+#' * **W**, the welfare index, the mean of \eqn{z/y_i} (Equation 1): the
+#'   average factor by which incomes must be multiplied to reach `z`.
+#' * **C**, the censored welfare index, the mean of \eqn{z/\min(y_i, z)}
+#'   (Equation 2): W after top-coding incomes at `z`.
+#' * **P**, the poverty index, \eqn{C - 1} (Equation 3): the average growth
+#'   rate needed to reach `z`, zero for people at or above `z`.
+#' * **I**, the inequality index, the mean of \eqn{\bar{y}/y_i} (Equation 6).
+#'
+#' The indices satisfy \eqn{W = (z/\bar{y}) I}. With `z = 25` and income in
+#' 2017 PPP dollars per person per day, W is the World Bank's prosperity gap.
+#'
+#' @section Low incomes:
+#' The indices are undefined for \eqn{y_i \le 0} and dominated by incomes
+#' close to zero. By default, observations with `y <= 0` are excluded, so the
+#' indices describe the population with positive income, and a warning reports
+#' how many observations were excluded. `bcn` instead sets every income below
+#' an absolute floor to that floor; Kraay et al. (2023, Section 3.1) use
+#' 0.50 dollars per day (2017 PPP). `bcp` uses a percentile of `y` in the estimation
+#' sample (weighted by the sampling weights) as the floor, and stops if that
+#' percentile is not positive. Bottom coding happens before any index,
+#' including \eqn{\bar{y}}, is computed.
+#'
+#' @section Standard errors:
+#' W, C, and P are survey means of individual contributions, estimated with
+#' [survey::svymean()]. The standard error of I accounts for the sampling
+#' variability of \eqn{\bar{y}}: \eqn{I = \bar{y} \times} mean\eqn{(1/y_i)}, and
+#' its variance comes from the delta method applied to the joint survey
+#' variance of \eqn{\bar{y}} and mean\eqn{(1/y_i)}. Observations with missing
+#' `y`, or with `y <= 0` when not bottom-coded, are treated as outside the
+#' estimation domain (as with `subset()` on a survey design) and still
+#' contribute to the design. For a subpopulation, use the `subset`
+#' argument, the equivalent of `if` in Stata: the estimate is a domain
+#' estimate and the design degrees of freedom are those of the full design.
+#' Passing `subset(design, condition)` gives the same estimates and standard
+#' errors, but the survey package then drops the rows outside the
+#' subpopulation, so the degrees of freedom count only the remaining PSUs.
+#' Confidence intervals use the t distribution with the design degrees of
+#' freedom.
+#'
+#' These rules match the Stata command `awf` exactly: estimates, standard
+#' errors, and degrees of freedom agree with Stata to numerical precision.
+#'
+#' @param design A survey design from [survey::svydesign()] or
+#'   [survey::svrepdesign()], or a data frame (then `weights` gives the
+#'   sampling weights, and the data are treated as a simple random sample).
+#' @param y The income variable: a one-sided formula such as `~income`, or a
+#'   string.
+#' @param z Reference income level, a positive number.
+#' @param bcn Optional absolute floor for bottom coding, a positive number.
+#' @param bcp Optional percentile for bottom coding, strictly between 0 and
+#'   100. Cannot be combined with `bcn`.
+#' @param subset Optional logical condition, evaluated in the data, that
+#'   defines a subpopulation (for example `subset = region == "North"`).
+#' @param weights Sampling weights when `design` is a data frame: a one-sided
+#'   formula, a string, or a numeric vector. Ignored for survey designs.
+#' @param level Confidence level for the intervals.
+#' @param quiet If `TRUE`, suppress the messages on bottom coding and the
+#'   warning on excluded observations.
+#'
+#' @return An object of class `"awf"`, with methods for [print()],
+#'   [coef()], [vcov()], [confint()], and [as.data.frame()]. Its elements
+#'   include `estimates` (a data frame with columns `index`, `estimate`, `se`,
+#'   `lower`, `upper`), `vcov`, `z`, `ybar` (mean income after bottom
+#'   coding), `n` (observations in the estimation sample), `n_pop` (estimated
+#'   population size), `df` (design degrees of freedom), `bc_value`, `n_bc`,
+#'   `pct_bc` (weighted percentage bottom-coded), `n_nonpos`, `n_dropped`, and
+#'   `pct_dropped` (weighted percentage excluded because `y <= 0`).
+#'
+#' @references Kraay, A., C. Lakner, B. Ozler, B. Decerf, D. Jolliffe,
+#'   O. Sterck, and N. Yonzan (2023). A New Distribution Sensitive Index for
+#'   Measuring Welfare, Poverty, and Inequality. World Bank Policy Research
+#'   Working Paper 10470.
+#'
+#' @seealso [awf_contributions()] for each observation's contribution to the
+#'   indices.
+#'
+#' @examples
+#' library(survey)
+#' set.seed(1)
+#' d <- data.frame(
+#'   income  = exp(rnorm(500, 2, 1)),
+#'   weight  = sample(1:5, 500, replace = TRUE),
+#'   cluster = rep(1:50, each = 10),
+#'   stratum = rep(1:5, each = 100)
+#' )
+#' des <- svydesign(ids = ~cluster, strata = ~stratum, weights = ~weight,
+#'                  data = d)
+#'
+#' # Prosperity gap with the paper's $0.50 floor
+#' awf(des, ~income, z = 25, bcn = 0.5)
+#'
+#' # A subpopulation
+#' awf(des, ~income, z = 25, bcn = 0.5, subset = stratum <= 2)
+#'
+#' # A data frame with weights, treated as a simple random sample
+#' awf(d, ~income, z = 25, weights = ~weight)
+#' @export
+awf <- function(design, y, z, bcn = NULL, bcp = NULL, subset = NULL,
+                weights = NULL, level = 0.95, quiet = FALSE) {
+  prep <- awf_prepare(design, y, z, bcn, bcp, weights,
+                      substitute(subset), parent.frame())
+  design <- prep$design
+  v <- design$variables
+
+  v$.awf_W    <- ifelse(prep$sample, z / prep$y, 0)
+  v$.awf_C    <- ifelse(prep$sample, z / pmin(prep$y, z), 0)
+  v$.awf_P    <- ifelse(prep$sample, z / pmin(prep$y, z) - 1, 0)
+  v$.awf_y    <- ifelse(prep$sample, prep$y, 0)
+  v$.awf_yinv <- ifelse(prep$sample, 1 / prep$y, 0)
+  v$.awf_in   <- prep$sample
+  design$variables <- v
+
+  domain <- base::subset(design, .awf_in)
+  est <- survey::svymean(~ .awf_W + .awf_C + .awf_P + .awf_y + .awf_yinv,
+                         domain)
+  b0 <- stats::coef(est)
+  V0 <- stats::vcov(est)
+
+  ybar <- unname(b0[4])
+  minv <- unname(b0[5])
+  G <- rbind(c(1, 0, 0, 0, 0),
+             c(0, 1, 0, 0, 0),
+             c(0, 0, 1, 0, 0),
+             c(0, 0, 0, minv, ybar))
+  b <- c(W = unname(b0[1]), C = unname(b0[2]), P = unname(b0[3]),
+         I = ybar * minv)
+  V <- G %*% unname(V0) %*% t(G)
+  dimnames(V) <- list(names(b), names(b))
+
+  df <- awf_df(design)
+  se <- sqrt(diag(V))
+  crit <- awf_crit(level, df)
+
+  out <- list(
+    estimates = data.frame(
+      index = names(b), estimate = unname(b), se = unname(se),
+      lower = unname(b - crit * se), upper = unname(b + crit * se),
+      stringsAsFactors = FALSE
+    ),
+    vcov        = V,
+    variable    = prep$yname,
+    z           = z,
+    ybar        = ybar,
+    n           = sum(prep$sample),
+    n_pop       = sum(prep$w[prep$sample]),
+    df          = df,
+    level       = level,
+    bc_value    = prep$bc_value,
+    bcp         = if (is.null(bcp)) NA_real_ else bcp,
+    n_bc        = prep$n_bc,
+    pct_bc      = prep$pct_bc,
+    n_nonpos    = prep$n_nonpos,
+    n_dropped   = prep$n_dropped,
+    pct_dropped = prep$pct_dropped,
+    call        = match.call()
+  )
+  class(out) <- "awf"
+
+  if (!quiet) awf_notify(out)
+  out
+}
+
+#' Individual contributions to the indices
+#'
+#' Returns each observation's contribution to W, C, P, and I, after the same
+#' sample selection and bottom coding as [awf()]. The weighted means of the
+#' columns `W`, `C`, `P`, and `I` over the estimation sample are the indices.
+#' This is the R equivalent of the `keepvars` option of the Stata command.
+#'
+#' @inheritParams awf
+#' @return A data frame with one row per row of the design's data, in the
+#'   same order, and columns `z`, `y` (income after bottom coding),
+#'   `censored` (\eqn{\min(y, z)}), `W`, `C`, `P`, `I`, and `in_sample`.
+#'   Contributions are `NA` outside the estimation sample.
+#' @examples
+#' d <- data.frame(income = c(5, 10, 20, 40, 0), weight = c(1, 2, 1, 1, 1))
+#' awf_contributions(d, ~income, z = 25, bcn = 1, weights = ~weight)
+#' @export
+awf_contributions <- function(design, y, z, bcn = NULL, bcp = NULL,
+                              subset = NULL, weights = NULL) {
+  prep <- awf_prepare(design, y, z, bcn, bcp, weights,
+                      substitute(subset), parent.frame())
+  s <- prep$sample
+  yy <- ifelse(s, prep$y, NA_real_)
+  ybar <- sum(prep$w[s] * yy[s]) / sum(prep$w[s])
+  data.frame(
+    z         = ifelse(s, z, NA_real_),
+    y         = yy,
+    censored  = pmin(yy, z),
+    W         = z / yy,
+    C         = z / pmin(yy, z),
+    P         = z / pmin(yy, z) - 1,
+    I         = ybar / yy,
+    in_sample = s
+  )
+}
+
+# ------------------------------------------------------------------------------
+# Internal helpers
+# ------------------------------------------------------------------------------
+
+# Validates the arguments, builds the design, applies the sample rules and
+# bottom coding. Returns the design, the (bottom-coded) income vector, the
+# estimation-sample indicator, and the sampling weights.
+awf_prepare <- function(design, y, z, bcn, bcp, weights, subset_expr = NULL,
+                        env = parent.frame()) {
+  if (!is.numeric(z) || length(z) != 1 || is.na(z) || z <= 0) {
+    stop("`z` must be a single positive number.", call. = FALSE)
+  }
+  if (!is.null(bcn) && !is.null(bcp)) {
+    stop("`bcn` and `bcp` cannot be specified together.", call. = FALSE)
+  }
+  if (!is.null(bcn) &&
+      (!is.numeric(bcn) || length(bcn) != 1 || is.na(bcn) || bcn <= 0)) {
+    stop("`bcn` must be a single positive number.", call. = FALSE)
+  }
+  if (!is.null(bcp) &&
+      (!is.numeric(bcp) || length(bcp) != 1 || is.na(bcp) ||
+       bcp <= 0 || bcp >= 100)) {
+    stop("`bcp` must be a single number strictly between 0 and 100.",
+         call. = FALSE)
+  }
+
+  design <- awf_as_design(design, weights)
+  yname <- awf_varname(y)
+  if (!yname %in% names(design$variables)) {
+    stop("Variable `", yname, "` not found in the data.", call. = FALSE)
+  }
+  y <- design$variables[[yname]]
+  if (!is.numeric(y)) {
+    stop("`", yname, "` must be numeric.", call. = FALSE)
+  }
+  y <- as.numeric(y)
+
+  w <- awf_weights(design)
+  sample0 <- w > 0 & !is.na(y)
+  if (!is.null(subset_expr)) {
+    keep <- eval(subset_expr, design$variables, env)
+    if (!is.logical(keep) || length(keep) != length(y)) {
+      stop("`subset` must be a logical condition on the data.", call. = FALSE)
+    }
+    sample0 <- sample0 & !is.na(keep) & keep
+  }
+  if (!any(sample0)) stop("No observations.", call. = FALSE)
+
+  n_nonpos <- sum(sample0 & y <= 0)
+  bc_value <- NA_real_
+  n_bc <- 0L
+  pct_bc <- 0
+  n_dropped <- 0L
+  pct_dropped <- 0
+  sample <- sample0
+
+  if (!is.null(bcn)) bc_value <- bcn
+  if (!is.null(bcp)) {
+    bc_value <- awf_pctile(y[sample0], w[sample0], bcp)
+    if (bc_value <= 0) {
+      stop("Percentile ", bcp, " of `", yname, "` is ", format(bc_value),
+           ", so it cannot be used to bottom-code. Specify a higher ",
+           "percentile in `bcp`, or an absolute floor in `bcn`.",
+           call. = FALSE)
+    }
+  }
+
+  if (!is.na(bc_value)) {
+    flag <- sample0 & y < bc_value
+    n_bc <- sum(flag)
+    pct_bc <- 100 * sum(w[flag]) / sum(w[sample0])
+    y[flag] <- bc_value
+  } else if (n_nonpos > 0) {
+    flag <- sample0 & y <= 0
+    pct_dropped <- 100 * sum(w[flag]) / sum(w[sample0])
+    sample <- sample0 & !flag
+    n_dropped <- n_nonpos
+  }
+  if (!any(sample)) stop("No observations.", call. = FALSE)
+
+  list(design = design, yname = yname, y = y, w = w, sample = sample,
+       bc_value = bc_value, n_bc = n_bc, pct_bc = pct_bc,
+       n_nonpos = n_nonpos, n_dropped = n_dropped, pct_dropped = pct_dropped)
+}
+
+awf_as_design <- function(design, weights) {
+  if (inherits(design, c("survey.design", "svyrep.design"))) return(design)
+  if (!is.data.frame(design)) {
+    stop("`design` must be a survey design or a data frame.", call. = FALSE)
+  }
+  if (is.null(weights)) {
+    w <- rep(1, nrow(design))
+  } else if (is.numeric(weights)) {
+    w <- weights
+  } else {
+    w <- design[[awf_varname(weights)]]
+  }
+  if (length(w) != nrow(design) || anyNA(w) || any(w < 0)) {
+    stop("`weights` must be nonnegative and nonmissing, one per row.",
+         call. = FALSE)
+  }
+  survey::svydesign(ids = ~1, weights = w, data = design)
+}
+
+awf_varname <- function(x) {
+  if (inherits(x, "formula")) {
+    vars <- all.vars(x)
+    if (length(vars) != 1 || length(x) != 2) {
+      stop("Use a one-sided formula with one variable, such as `~income`.",
+           call. = FALSE)
+    }
+    return(vars)
+  }
+  if (is.character(x) && length(x) == 1) return(x)
+  stop("Give the variable as a one-sided formula such as `~income`, or as a ",
+       "string.", call. = FALSE)
+}
+
+# Sampling weights; zero for observations removed by subset() on a
+# linearization design.
+awf_weights <- function(design) {
+  if (inherits(design, "svyrep.design")) {
+    w <- stats::weights(design, type = "sampling")
+  } else {
+    w <- stats::weights(design)
+  }
+  w[!is.finite(w)] <- 0
+  as.numeric(w)
+}
+
+# Weighted percentile with the definition of Stata's _pctile (and centile)
+# for weighted data: with x sorted, cumulative weights W(i), and P = N p/100,
+# find the first i with W(i) > P; the percentile is (x(i-1) + x(i))/2 if
+# W(i-1) == P, and x(i) otherwise. Unit weights give the unweighted rule.
+awf_pctile <- function(x, w, p) {
+  o <- order(x)
+  x <- x[o]
+  W <- cumsum(w[o])
+  P <- W[length(W)] * p / 100
+  i <- which(W > P)[1]
+  if (i > 1 && W[i - 1] == P) (x[i - 1] + x[i]) / 2 else x[i]
+}
+
+# Design degrees of freedom of the full design, as in Stata: the number of
+# PSUs minus the number of strata, counting every row of the design (also
+# rows outside a subset), so that domain estimates keep the design's degrees
+# of freedom. Replicate-weight designs use survey::degf().
+awf_df <- function(design) {
+  if (inherits(design, "svyrep.design")) return(survey::degf(design))
+  psu <- design$cluster[[1]]
+  str <- design$strata[[1]]
+  length(unique(paste(str, psu, sep = "\r"))) - length(unique(str))
+}
+
+awf_crit <- function(level, df) {
+  a <- (1 - level) / 2
+  if (is.na(df) || !is.finite(df)) stats::qnorm(1 - a) else stats::qt(1 - a, df)
+}
+
+awf_notify <- function(x) {
+  if (x$n_dropped > 0) {
+    warning(sprintf(paste0(
+      "%d observations (%.2f%% of the weighted sample) have %s <= 0 and were ",
+      "excluded, so the indices describe the population with positive %s. ",
+      "To keep them, bottom-code with `bcn` (an absolute floor; Kraay et al. ",
+      "2023 use $0.50/day in 2017 PPP) or `bcp` (a percentile)."),
+      x$n_dropped, x$pct_dropped, x$variable, x$variable), call. = FALSE)
+  }
+  if (x$n_bc > 0) {
+    src <- if (is.na(x$bcp)) "" else
+      sprintf(", percentile %s of the weighted distribution of %s",
+              format(x$bcp), x$variable)
+    message(sprintf(paste0(
+      "%d observations (%.2f%% of the weighted sample) have %s < %s, ",
+      "including %d with %s <= 0; all were bottom-coded to %s%s."),
+      x$n_bc, x$pct_bc, x$variable, format(x$bc_value), x$n_nonpos,
+      x$variable, format(x$bc_value), src))
+  }
+}
