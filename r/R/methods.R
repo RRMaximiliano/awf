@@ -48,6 +48,10 @@ vcov.awf <- function(object, ...) object$vcov
 #' @rdname awf-methods
 #' @export
 confint.awf <- function(object, parm, level = 0.95, ...) {
+  if (!is.numeric(level) || length(level) != 1 || is.na(level) ||
+      level <= 0 || level >= 1) {
+    stop("`level` must be a single number between 0 and 1.", call. = FALSE)
+  }
   b <- stats::coef(object)
   se <- sqrt(diag(object$vcov))
   if (missing(parm)) parm <- names(b)

@@ -102,6 +102,8 @@ test_that("arguments are checked", {
   expect_error(awf(des, ~ I(y * 2), z = 80), "one variable")
   expect_error(awf(d, ~y, z = 80, weights = ~ I(wt * 2)), "one variable")
   expect_error(awf(list(), ~y, z = 80), "survey design or a data frame")
+  expect_error(awf(des, ~y, z = 80, level = 95), "between 0 and 1")
+  expect_error(confint(awf(des, ~y, z = 80), level = 95), "between 0 and 1")
 })
 
 test_that("subsets are domain estimates and leave the design alone", {
@@ -164,4 +166,13 @@ test_that("replicate designs keep rows with zero full-sample weight", {
   m <- survey::svymean(~w_i, rdes2)
   expect_equal(unname(coef(res)["W"]), unname(coef(m)))
   expect_equal(res$estimates$se[1], as.numeric(survey::SE(m)))
+})
+
+test_that("bootstrap replicate designs use the normal distribution, as Stata", {
+  set.seed(5)
+  bdes <- survey::as.svrepdesign(des, type = "bootstrap", replicates = 6)
+  res <- awf(bdes, ~y, z = 80)
+  expect_true(is.na(res$df))
+  expect_equal(res$estimates$upper[1],
+               unname(coef(res)["W"]) + qnorm(0.975) * res$estimates$se[1])
 })

@@ -325,6 +325,27 @@ local df = e(df_r)
 drop w_i sub
 awf y if str <= 2, z(300) nonotes
 assert r(df) == `df' & r(df) == 27
-display as result "PASS 11: edge cases (svy sample, single-PSU strata, zero variance, df)"
+* Zero weights: such observations are outside the svy sample and are not
+* counted; with poststratification, bcp() uses the poststratified weights
+make_survey
+replace y  = -1 in 1/3
+replace wt = 0  in 1/5
+gen byte   grp   = mod(_n, 3)
+gen double pstot = cond(grp == 0, 3000, cond(grp == 1, 2000, 4000))
+awf y, z(300) nonotes
+assert r(N_nonpos) == 0 & r(N_dropped) == 0 & r(N) == 1995
+svyset psu [pw = wt], strata(str) poststrata(grp) postweight(pstot)
+egen double sw = total(wt), by(grp)
+gen double wps = wt * pstot / sw
+_pctile y [aw = wps] if wt > 0, p(5)
+local p5 = r(r1)
+gen double w_bc = 300 / max(y, `p5')
+gen byte inside = wt > 0
+quietly svy, subpop(inside): mean w_bc
+local bW = _b[w_bc]
+awf y, z(300) bcp(5) nonotes
+assert reldif(r(bc_value), `p5') < `tol'
+assert reldif(r(mean_W), `bW') < `tol'
+display as result "PASS 11: edge cases (svy sample, zero weights, poststrata, single-PSU strata, zero variance, df)"
 
 display as result _newline "All awf checks passed."

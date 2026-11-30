@@ -37,11 +37,12 @@ gen long   psu = ceil(_n / 20)
 gen byte   str = mod(psu, 10)
 gen byte   grp = mod(_n, 3)
 gen double wfrac = wt * 0.1 + 0.05 * (mod(_n, 7) == 0)
+gen double pstot = cond(grp == 0, 3000, cond(grp == 1, 2000, 4000))
 forvalues r = 1/10 {
   gen double jk`r' = wt * (str != `r' - 1) * 10 / 9
 }
 sort id
-export delimited id y wt wfrac psu str grp jk* using "`out'/survey.csv", replace
+export delimited id y wt wfrac pstot psu str grp jk* using "`out'/survey.csv", replace
 
 * Run every case on the data as read back from the CSV, so that Stata and R
 * use exactly the same values.
@@ -86,6 +87,12 @@ run_case `post' "strat_if_strata" "psu [pw=wt], strata(str)" "if str <= 2 | (str
 svyset psu [pw = wfrac], strata(str)
 run_case `post' "frac_bcp25"      "psu [pw=wfrac], strata(str)" ", z(300) bcp(25)"
 run_case `post' "frac_bcp50"      "psu [pw=wfrac], strata(str)" ", z(300) bcp(50)"
+
+* Poststratification: the bcp() floor and shares use the poststratified
+* weights, as svy's estimates do
+svyset psu [pw = wt], strata(str) poststrata(grp) postweight(pstot)
+run_case `post' "ps_bcp5"         "psu [pw=wt], strata(str) poststrata(grp) postweight(pstot)" ", z(300) bcp(5)"
+run_case `post' "ps_bcn_if"       "psu [pw=wt], strata(str) poststrata(grp) postweight(pstot)" "if grp != 1, z(300) bcn(40)"
 
 * Clusters, no strata
 svyset psu [pw = wt]

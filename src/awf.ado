@@ -38,14 +38,10 @@ program define awf, rclass
   local wvar "`r(wvar)'"
   local vce  "`r(vce)'"
   local singleunit "`r(singleunit)'"
-  if "`wvar'" != "" {
-    local wexp         "[aw = `wvar']"
-    local weight_label "weighted"
-  }
-  else {
-    local wexp         ""
-    local weight_label "unweighted"
-  }
+  local postvar "`r(poststrata)'"
+  local postwt  "`r(postweight)'"
+  if "`wvar'" != "" | "`postvar'" != "" local weight_label "weighted"
+  else                                  local weight_label "unweighted"
 
   * keepvars must not overwrite variables that awf did not create
   local newvars "Z W censored C P I"
@@ -70,8 +66,29 @@ program define awf, rclass
   * touse : observations used in estimation (the subpopulation)
   marksample touse0
   * Exclude observations that svy cannot use (missing weights, strata or
-  * PSUs) before anything, including the bcp() percentile, is computed.
+  * PSUs, or zero weights) before anything, including the bcp() percentile,
+  * is computed.
   svymarkout `touse0'
+  if "`wvar'" != "" quietly replace `touse0' = 0 if `wvar' == 0
+
+  * Weights for the bcp() percentile and the reported shares: the weights svy
+  * estimates with. With poststratification, svy rescales the sampling
+  * weights within each poststratum to the postweight() total over all
+  * observations in the design.
+  local wexp ""
+  if "`postvar'" != "" {
+    tempvar indesign wbase wtot wps
+    quietly {
+      gen byte `indesign' = 1
+      svymarkout `indesign'
+      if "`wvar'" != "" gen double `wbase' = `wvar' * `indesign'
+      else              gen double `wbase' = `indesign'
+      egen double `wtot' = total(`wbase'), by(`postvar')
+      gen double `wps' = `wbase' * `postwt' / `wtot'
+    }
+    local wexp "[aw = `wps']"
+  }
+  else if "`wvar'" != "" local wexp "[aw = `wvar']"
   tempvar touse y flag
   quietly gen byte `touse' = `touse0'
 

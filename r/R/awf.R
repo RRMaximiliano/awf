@@ -110,6 +110,11 @@
 #' @export
 awf <- function(design, y, z, bcn = NULL, bcp = NULL, subset = NULL,
                 weights = NULL, level = 0.95, quiet = FALSE) {
+  if (!is.numeric(level) || length(level) != 1 || is.na(level) ||
+      level <= 0 || level >= 1) {
+    stop("`level` must be a single number between 0 and 1, such as 0.95.",
+         call. = FALSE)
+  }
   prep <- awf_prepare(design, y, z, bcn, bcp, weights,
                       substitute(subset), parent.frame())
   design <- prep$design
@@ -366,9 +371,15 @@ awf_pctile <- function(x, w, p) {
 # minus the number of strata, over the strata that contain at least one
 # observation of the estimation sample. Within those strata every PSU counts,
 # including PSUs without sample observations. Replicate-weight designs use
-# survey::degf().
+# survey::degf(), except bootstrap and successive-difference weights.
 awf_df <- function(design, sample) {
-  if (inherits(design, "svyrep.design")) return(survey::degf(design))
+  if (inherits(design, "svyrep.design")) {
+    # Like Stata, which leaves the degrees of freedom missing (and uses the
+    # normal distribution) for bootstrap and successive-difference weights
+    if (design$type %in% c("bootstrap", "subbootstrap", "mrbbootstrap",
+                           "successive-difference", "ACS")) return(NA_real_)
+    return(survey::degf(design))
+  }
   psu <- design$cluster[[1]]
   str <- design$strata[[1]]
   keep <- str %in% unique(str[sample])
