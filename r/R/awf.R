@@ -31,7 +31,13 @@
 #' [survey::svymean()]. The standard error of I accounts for the sampling
 #' variability of \eqn{\bar{y}}: \eqn{I = \bar{y} \times} mean\eqn{(1/y_i)}, and
 #' its variance comes from the delta method applied to the joint survey
-#' variance of \eqn{\bar{y}} and mean\eqn{(1/y_i)}. Observations with missing
+#' variance of \eqn{\bar{y}} and mean\eqn{(1/y_i)}.
+#' With `bcp`, the floor is a percentile estimated from the same sample, but
+#' the standard errors treat it as fixed. Because W and C give the most
+#' weight to the lowest incomes, the sampling variability of the floor can be
+#' large relative to these standard errors; a bootstrap that re-estimates the
+#' floor in each replicate accounts for it. With `bcn`, the floor is a fixed
+#' number and this issue does not arise. Observations with missing
 #' `y`, or with `y <= 0` when not bottom-coded, are treated as outside the
 #' estimation domain (as with `subset()` on a survey design) and still
 #' contribute to the design. For a subpopulation, use the `subset`
@@ -65,8 +71,6 @@
 #'   Stata counts it;
 #' * Stata's `svyset ..., dofsubpop`, which changes Stata's degrees of
 #'   freedom for subpopulations and has no counterpart in R;
-#'
-#' Non-finite incomes (`Inf`, `NaN`) are treated as missing.
 #' * `bcp` when a cumulative weight share falls within about 1e-7 of the
 #'   percentile without equaling it, and at percentiles below 0.0001 or
 #'   above 99.9999: Stata's `_pctile` resolves such near-ties with its own
@@ -81,6 +85,8 @@
 #'
 #' With calibrated designs, R uses the calibrated weights for `bcp`; the
 #' Stata command does not allow `bcp()` with `svyset` calibration.
+#'
+#' Non-finite incomes (`Inf`, `NaN`) are treated as missing.
 #'
 #' @param design A survey design from [survey::svydesign()] or
 #'   [survey::svrepdesign()], or a data frame (then `weights` gives the
@@ -398,6 +404,12 @@ awf_weights <- function(design) {
 # Stata; negative (calibration) weights are kept, as in the estimates.
 awf_pctile <- function(x, w, p) {
   tol <- 1e-7
+  # Sum the weights at each distinct value, so that the result does not
+  # depend on the order of tied values (which matters with signed
+  # calibration weights; with positive weights the result is unchanged)
+  u <- unique(x)
+  w <- as.numeric(rowsum(w, match(x, u), reorder = TRUE))
+  x <- u[sort(unique(match(x, u)))]
   n <- length(x)
   o <- order(x)
   x <- x[o]
@@ -460,7 +472,9 @@ awf_notify <- function(x) {
   }
   if (x$n_bc > 0) {
     src <- if (is.na(x$bcp)) "" else
-      sprintf(", percentile %s of the weighted distribution of %s",
+      sprintf(paste0(", percentile %s of the weighted distribution of %s. ",
+                     "The floor is estimated from the sample but treated ",
+                     "as fixed in the standard errors"),
               format(x$bcp), x$variable)
     message(sprintf(paste0(
       "%d observations (%.2f%% of the weighted sample) have %s < %s, ",

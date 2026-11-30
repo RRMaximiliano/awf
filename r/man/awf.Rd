@@ -90,7 +90,13 @@ W, C, and P are survey means of individual contributions, estimated with
 \code{\link[survey:svymean]{survey::svymean()}}. The standard error of I accounts for the sampling
 variability of \eqn{\bar{y}}: \eqn{I = \bar{y} \times} mean\eqn{(1/y_i)}, and
 its variance comes from the delta method applied to the joint survey
-variance of \eqn{\bar{y}} and mean\eqn{(1/y_i)}. Observations with missing
+variance of \eqn{\bar{y}} and mean\eqn{(1/y_i)}.
+With \code{bcp}, the floor is a percentile estimated from the same sample, but
+the standard errors treat it as fixed. Because W and C give the most
+weight to the lowest incomes, the sampling variability of the floor can be
+large relative to these standard errors; a bootstrap that re-estimates the
+floor in each replicate accounts for it. With \code{bcn}, the floor is a fixed
+number and this issue does not arise. Observations with missing
 \code{y}, or with \code{y <= 0} when not bottom-coded, are treated as outside the
 estimation domain (as with \code{subset()} on a survey design) and still
 contribute to the design. For a subpopulation, use the \code{subset}
@@ -125,10 +131,6 @@ rows removed by \code{subset()} and leaves it out of the degrees of freedom;
 Stata counts it;
 \item Stata's \verb{svyset ..., dofsubpop}, which changes Stata's degrees of
 freedom for subpopulations and has no counterpart in R;
-}
-
-Non-finite incomes (\code{Inf}, \code{NaN}) are treated as missing.
-\itemize{
 \item \code{bcp} when a cumulative weight share falls within about 1e-7 of the
 percentile without equaling it, and at percentiles below 0.0001 or
 above 99.9999: Stata's \verb{_pctile} resolves such near-ties with its own
@@ -144,6 +146,8 @@ the number of replicates minus one.
 
 With calibrated designs, R uses the calibrated weights for \code{bcp}; the
 Stata command does not allow \code{bcp()} with \code{svyset} calibration.
+
+Non-finite incomes (\code{Inf}, \code{NaN}) are treated as missing.
 }
 
 \examples{

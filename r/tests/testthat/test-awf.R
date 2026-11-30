@@ -241,3 +241,12 @@ test_that("bcp keeps negative calibration weights, as the estimates do", {
   w <- weights(cal)
   expect_equal(res$bc_value, awf_pctile(d0$y, w, 25))
 })
+
+test_that("the percentile does not depend on the order of tied values", {
+  set.seed(9)
+  y <- sample(c(1, 1, 3, 5, 8), 100, TRUE)
+  w <- runif(100)
+  w[3] <- -0.5
+  o <- sample(100)
+  expect_equal(awf_pctile(y, w, 5), awf_pctile(y[o], w[o], 5))
+})

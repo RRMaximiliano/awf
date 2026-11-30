@@ -105,6 +105,14 @@ precision. The data in memory are never changed, except for the variables
 created by {cmd:keepvars}.
 
 {pstd}
+With {cmd:bcp()}, the floor is a percentile estimated from the same sample,
+but the standard errors treat it as fixed. Because W and C give the most
+weight to the lowest incomes, the sampling variability of the floor can be
+large relative to these standard errors; a bootstrap that re-estimates the
+floor in each replicate accounts for it. With {cmd:bcn()}, the floor is a
+fixed number and this issue does not arise.
+
+{pstd}
 The reported t statistics and p-values test the hypothesis that an index
 equals 0. They are shown because {cmd:awf} posts standard estimation results;
 the confidence intervals are the informative part of the output.

@@ -279,7 +279,8 @@ program define awf, rclass
   if "`bcp'" != "" & `N_bc' > 0 {
     display as error _newline "Warning: `N_bc' observations`sharetxt' have {it:`varlist'} < `=scalar(`bcv')'," ///
       _newline "including `N_nonpos' with {it:`varlist'} <= 0; all of them were bottom-coded to `=scalar(`bcv')'," ///
-      _newline "which is percentile `bcp' of the `weight_label' distribution of {it:`varlist'}."
+      _newline "which is percentile `bcp' of the `weight_label' distribution of {it:`varlist'}." ///
+      _newline "The floor is estimated from the sample but treated as fixed in the standard errors."
   }
 
   * ---------------------------------------------------------------------------
