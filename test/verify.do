@@ -211,13 +211,24 @@ forvalues r = 1/10 {
 }
 svyset [pw = wt], jkrweight(jk*) vce(jackknife) mse
 gen double w_i = 300 / y
-quietly svy: mean w_i
+tempfile reps
+quietly svy, saving(`reps', double): mean w_i
 local bW  = _b[w_i]
 local seW = _se[w_i]
+* Jackknife SE by hand: 0.9 x sum of squared deviations from the full-sample
+* estimate (mse), with the replicate estimates in double precision
+summarize w_i [aw = wt], meanonly
+local th = r(mean)
+local ss = 0
+forvalues r = 1/10 {
+  summarize w_i [aw = jk`r'], meanonly
+  local ss = `ss' + (r(mean) - `th')^2
+}
+assert reldif(`seW', sqrt(0.9 * `ss')) < `tol'
 awf y, z(300) nonotes
 assert reldif(r(mean_W), `bW')  < `tol'
 assert reldif(r(se_W),   `seW') < `tol'
-display as result "PASS 9: replicate-weight designs"
+display as result "PASS 9: replicate-weight designs (double-precision replicates)"
 
 * ------------------------------------------------------------------------------
 * 10. Same numbers as the replication code of Kraay et al. (2023)

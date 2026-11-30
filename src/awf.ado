@@ -36,6 +36,7 @@ program define awf, rclass
     exit 119
   }
   local wvar "`r(wvar)'"
+  local vce  "`r(vce)'"
   if "`wvar'" != "" {
     local wexp         "[aw = `wvar']"
     local weight_label "weighted"
@@ -134,7 +135,15 @@ program define awf, rclass
   * W, C, P are means of individual contributions. I = ybar * mean(1/y);
   * its variance is obtained by the delta method from the joint survey
   * variance of ybar and mean(1/y).
-  quietly svy, subpop(`touse'): mean `W' `C' `P' `y' `yinv'
+  * Replicate-weight designs: svy keeps replicate estimates in float precision
+  * unless they are saved as double, which moves standard errors in the 7th
+  * significant digit.
+  local svyopts "subpop(`touse')"
+  if !inlist("`vce'", "", "linearized") {
+    tempfile reps
+    local svyopts "`svyopts' saving(`reps', double)"
+  }
+  quietly svy, `svyopts': mean `W' `C' `P' `y' `yinv'
 
   tempname b0 V0 G b V ybar
   matrix `b0' = e(b)
