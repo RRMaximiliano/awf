@@ -62,3 +62,61 @@ do test/verify.do
 do test/awf_example.do
 do test/replicate_paper.do
 ```
+
+## Changes
+
+### 0.1.0 (November 2026)
+
+Point estimates of W, C, P and I are the same as in 0.0.9 on the same
+estimation sample. **Standard errors differ from 0.0.9** (see below).
+
+Standard errors:
+
+- Observations excluded by `if`/`in`, missing income, or income ≤ 0 are now
+  treated as outside the subpopulation, as with `svy, subpop()`, instead of
+  being dropped from the survey design.
+- The standard error of I now accounts for the sampling variability of mean
+  income ȳ (delta method from the joint survey variance of ȳ and mean 1/y).
+  Version 0.0.9 treated ȳ as known.
+
+Bug fixes:
+
+- `awf ... if`/`in` no longer deletes the observations outside the sample
+  from the data in memory.
+- Existing variables named `W`, `C`, `P` or `I` are no longer overwritten,
+  and no longer make `awf` stop with an error. `keepvars` refuses to
+  overwrite variables it did not create.
+- `bcp()` stops with an error when the chosen percentile is ≤ 0; 0.0.9
+  silently dropped the observations it reported as bottom-coded.
+- The `bcn()` warning reports the floor actually used (0.0.9 always printed
+  "< 3").
+- Returned results are no longer missing after `dotplot`, and the plot now
+  shows contributions z/y against income, as in Figure 2.1 of the paper.
+- Indices are computed in double instead of float precision.
+- Clear error messages when the data are not `svyset`, when z ≤ 0, or when
+  `bcn()` and `bcp()` are combined.
+
+New:
+
+- Results are posted to `e(b)` and `e(V)`, so `lincom`, `nlcom` and `test`
+  work after `awf`.
+- New stored results: confidence intervals (`r(lb_*)`, `r(ub_*)`), mean
+  income `r(ybar)`, sample counts (`r(N)`, `r(N_pop)`, `r(N_dropped)`,
+  `r(N_bc)`), the floor `r(bc_value)`, and the weighted shares excluded or
+  bottom-coded (`r(pct_dropped)`, `r(pct_bc)`).
+- Warnings report the weighted share of the sample excluded or bottom-coded.
+- Tests and reproduction scripts: `test/verify.do`, `test/awf_example.do`,
+  `test/replicate_paper.do`.
+
+Unchanged: observations with income ≤ 0 are still excluded by default. The
+help file explains that the indices then describe the population with
+positive income, and that the paper bottom-codes at $0.50 per day
+(`bcn(0.5)`).
+
+Repository:
+
+- `data/` was removed because its redistribution rights are unclear; the
+  examples use the paper's public binned data and `webuse` datasets.
+- `help/welfarefactor.sthlp`, a stale copy of `help/awf.sthlp`, was removed.
+- `awf.pkg` and `stata.toc` were fixed, and `.gitattributes` keeps text
+  files with LF line endings.
