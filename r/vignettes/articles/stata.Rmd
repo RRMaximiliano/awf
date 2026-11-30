@@ -25,8 +25,8 @@ simple random sample, type `svyset _n`.
 | Stata | R | Meaning |
 |---|---|---|
 | `z(#)` | `z =` | reference income |
-| `bcn(#)` | `bcn =` | absolute floor for bottom coding |
-| `bcp(#)` | `bcp =` | percentile floor for bottom coding |
+| `bcn(#)` | `bcn =` | fixed floor for bottom coding (the paper's approach) |
+| `bcp(#)` | `bcp =` | percentile floor, for sensitivity checks |
 | `if` / `in` | `subset =` | subpopulation (domain estimate) |
 | `keepvars` | `awf_contributions()` | individual contributions |
 | `dotplot` | `plot()` of `awf_contributions()` | contributions against income |

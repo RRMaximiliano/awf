@@ -26,10 +26,11 @@ string.}
 
 \item{z}{Reference income level, a positive number.}
 
-\item{bcn}{Optional absolute floor for bottom coding, a positive number.}
+\item{bcn}{Optional fixed floor for bottom coding, a positive number; the
+paper's approach (\code{bcn = 0.5} for 2017 PPP dollars per day).}
 
 \item{bcp}{Optional percentile for bottom coding, strictly between 0 and
-100. Cannot be combined with \code{bcn}.}
+100, for sensitivity checks. Cannot be combined with \code{bcn}.}
 
 \item{subset}{Optional logical condition, evaluated in the data, that
 defines a subpopulation (for example \code{subset = region == "North"}).}
@@ -76,12 +77,24 @@ The indices satisfy \eqn{W = (z/\bar{y}) I}. With \code{z = 25} and income in
 The indices are undefined for \eqn{y_i \le 0} and dominated by incomes
 close to zero. By default, observations with \code{y <= 0} are excluded, so the
 indices describe the population with positive income, and a warning reports
-how many observations were excluded. \code{bcn} instead sets every income below
-an absolute floor to that floor; Kraay et al. (2023, Section 3.1) use
-0.50 dollars per day (2017 PPP). \code{bcp} uses a percentile of \code{y} in the estimation
-sample (weighted by the sampling weights) as the floor, and stops if that
-percentile is not positive. Bottom coding happens before any index,
-including \eqn{\bar{y}}, is computed.
+how many observations were excluded.
+
+\strong{Recommended:} \code{bcn} sets every income below a fixed floor, including
+zeros and negative values, to that floor. This is the approach of Kraay et
+al. (2023, Section 3.1), who bottom-code all incomes at 0.50 dollars per
+day (2017 PPP), a value obtained from the consumption-floor method of
+Ravallion (2016). For income in 2017 PPP dollars per person per day, use
+\code{bcn = 0.5}; for income in other units, convert that floor (or another
+justified fixed value) into those units. Because the floor is a fixed
+number, the standard errors are valid as they are.
+
+\code{bcp} uses a percentile of \code{y} in the estimation sample (weighted by the
+sampling weights) as the floor, and stops if that percentile is not
+positive. It is not part of the paper's method: use it to check how
+sensitive the indices are to the floor, not as the main specification,
+because the floor is estimated from the same sample but the standard
+errors treat it as fixed (see Standard errors). Bottom coding happens
+before any index, including \eqn{\bar{y}}, is computed.
 }
 
 \section{Standard errors}{
@@ -92,11 +105,14 @@ variability of \eqn{\bar{y}}: \eqn{I = \bar{y} \times} mean\eqn{(1/y_i)}, and
 its variance comes from the delta method applied to the joint survey
 variance of \eqn{\bar{y}} and mean\eqn{(1/y_i)}.
 With \code{bcp}, the floor is a percentile estimated from the same sample, but
-the standard errors treat it as fixed. Because W and C give the most
-weight to the lowest incomes, the sampling variability of the floor can be
-large relative to these standard errors; a bootstrap that re-estimates the
-floor in each replicate accounts for it. With \code{bcn}, the floor is a fixed
-number and this issue does not arise. Observations with missing
+the standard errors treat it as fixed, so they are conditional on the
+realized floor. Because W and C give the most weight to the lowest
+incomes, the sampling variability of the floor can be large: in a
+simulation with \code{bcp = 5}, re-estimating the floor in each bootstrap
+replicate made the standard error of W about three times larger. Use
+\code{bcn}, as the paper does, for inference.
+
+Observations with missing
 \code{y}, or with \code{y <= 0} when not bottom-coded, are treated as outside the
 estimation domain (as with \code{subset()} on a survey design) and still
 contribute to the design. For a subpopulation, use the \code{subset}

@@ -24,10 +24,11 @@ string.}
 
 \item{z}{Reference income level, a positive number.}
 
-\item{bcn}{Optional absolute floor for bottom coding, a positive number.}
+\item{bcn}{Optional fixed floor for bottom coding, a positive number; the
+paper's approach (\code{bcn = 0.5} for 2017 PPP dollars per day).}
 
 \item{bcp}{Optional percentile for bottom coding, strictly between 0 and
-100. Cannot be combined with \code{bcn}.}
+100, for sensitivity checks. Cannot be combined with \code{bcn}.}
 
 \item{subset}{Optional logical condition, evaluated in the data, that
 defines a subpopulation (for example \code{subset = region == "North"}).}

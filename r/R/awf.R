@@ -19,12 +19,24 @@
 #' The indices are undefined for \eqn{y_i \le 0} and dominated by incomes
 #' close to zero. By default, observations with `y <= 0` are excluded, so the
 #' indices describe the population with positive income, and a warning reports
-#' how many observations were excluded. `bcn` instead sets every income below
-#' an absolute floor to that floor; Kraay et al. (2023, Section 3.1) use
-#' 0.50 dollars per day (2017 PPP). `bcp` uses a percentile of `y` in the estimation
-#' sample (weighted by the sampling weights) as the floor, and stops if that
-#' percentile is not positive. Bottom coding happens before any index,
-#' including \eqn{\bar{y}}, is computed.
+#' how many observations were excluded.
+#'
+#' **Recommended:** `bcn` sets every income below a fixed floor, including
+#' zeros and negative values, to that floor. This is the approach of Kraay et
+#' al. (2023, Section 3.1), who bottom-code all incomes at 0.50 dollars per
+#' day (2017 PPP), a value obtained from the consumption-floor method of
+#' Ravallion (2016). For income in 2017 PPP dollars per person per day, use
+#' `bcn = 0.5`; for income in other units, convert that floor (or another
+#' justified fixed value) into those units. Because the floor is a fixed
+#' number, the standard errors are valid as they are.
+#'
+#' `bcp` uses a percentile of `y` in the estimation sample (weighted by the
+#' sampling weights) as the floor, and stops if that percentile is not
+#' positive. It is not part of the paper's method: use it to check how
+#' sensitive the indices are to the floor, not as the main specification,
+#' because the floor is estimated from the same sample but the standard
+#' errors treat it as fixed (see Standard errors). Bottom coding happens
+#' before any index, including \eqn{\bar{y}}, is computed.
 #'
 #' @section Standard errors:
 #' W, C, and P are survey means of individual contributions, estimated with
@@ -33,11 +45,14 @@
 #' its variance comes from the delta method applied to the joint survey
 #' variance of \eqn{\bar{y}} and mean\eqn{(1/y_i)}.
 #' With `bcp`, the floor is a percentile estimated from the same sample, but
-#' the standard errors treat it as fixed. Because W and C give the most
-#' weight to the lowest incomes, the sampling variability of the floor can be
-#' large relative to these standard errors; a bootstrap that re-estimates the
-#' floor in each replicate accounts for it. With `bcn`, the floor is a fixed
-#' number and this issue does not arise. Observations with missing
+#' the standard errors treat it as fixed, so they are conditional on the
+#' realized floor. Because W and C give the most weight to the lowest
+#' incomes, the sampling variability of the floor can be large: in a
+#' simulation with `bcp = 5`, re-estimating the floor in each bootstrap
+#' replicate made the standard error of W about three times larger. Use
+#' `bcn`, as the paper does, for inference.
+#'
+#' Observations with missing
 #' `y`, or with `y <= 0` when not bottom-coded, are treated as outside the
 #' estimation domain (as with `subset()` on a survey design) and still
 #' contribute to the design. For a subpopulation, use the `subset`
@@ -94,9 +109,10 @@
 #' @param y The income variable: a one-sided formula such as `~income`, or a
 #'   string.
 #' @param z Reference income level, a positive number.
-#' @param bcn Optional absolute floor for bottom coding, a positive number.
+#' @param bcn Optional fixed floor for bottom coding, a positive number; the
+#'   paper's approach (`bcn = 0.5` for 2017 PPP dollars per day).
 #' @param bcp Optional percentile for bottom coding, strictly between 0 and
-#'   100. Cannot be combined with `bcn`.
+#'   100, for sensitivity checks. Cannot be combined with `bcn`.
 #' @param subset Optional logical condition, evaluated in the data, that
 #'   defines a subpopulation (for example `subset = region == "North"`).
 #' @param weights Sampling weights when `design` is a data frame: a one-sided

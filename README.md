@@ -51,8 +51,11 @@ awf(des, ~income_pc_day, z = 25, bcn = 0.5)
 awf(des, ~income_pc_day, z = 25, bcn = 0.5, subset = urban == 1)
 ```
 
-Incomes at or below zero are excluded unless they are bottom-coded with
-`bcn` (an absolute floor) or `bcp` (a percentile). See `help awf` in Stata or
+Incomes at or below zero are excluded unless they are bottom-coded. Use
+`bcn`, a fixed floor, as the paper does: `bcn(0.5)` for income in 2017 PPP
+dollars per person per day, or that floor converted into your units. `bcp`, a
+percentile floor, is for sensitivity checks; its floor is estimated from the
+sample, but the standard errors treat it as fixed. See `help awf` in Stata or
 `?awf` in R.
 
 ## Repository layout

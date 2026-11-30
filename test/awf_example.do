@@ -50,7 +50,7 @@ forvalues k = 1/`K' {
 tempfile cmp
 tempname post
 postfile `post' str12 source str8 scope str4 key int year double z str6 stat ///
-  double(paper awf) byte decimals using `cmp'
+  double(paper awf se df) byte decimals using `cmp'
 
 * The paper's settings: population weights and a $0.50 per day floor.
 * Each population is kept on its own, which gives the same point estimates as
@@ -64,12 +64,18 @@ forvalues k = 1/`K' {
     quietly keep if `cond'
     svyset [pw = pop]
     quietly awf welf, z(`z`k'') bcn(0.5) nonotes
-    if "`stat`k''" == "ybar"        local value = r(ybar)
-    else if "`stat`k''" == "pct_bc" local value = r(pct_bc)
-    else                            local value = r(mean_`stat`k'')
+    tempname value se
+    scalar `se' = .
+    if "`stat`k''" == "ybar"        scalar `value' = r(ybar)
+    else if "`stat`k''" == "pct_bc" scalar `value' = r(pct_bc)
+    else {
+      scalar `value' = r(mean_`stat`k'')
+      scalar `se'    = r(se_`stat`k'')
+    }
+    local df = r(df)
   restore
   post `post' ("`source`k''") ("`scope`k''") ("`key`k''") (`year`k'') (`z`k'') ///
-    ("`stat`k''") (`paper`k'') (`value') (`decimals`k'')
+    ("`stat`k''") (`paper`k'') (scalar(`value')) (scalar(`se')) (`df') (`decimals`k'')
 }
 postclose `post'
 
@@ -84,6 +90,12 @@ count if !match
 display as result _newline "Published values compared: " _N "; matching: " _N - r(N)
 assert match
 display as result "awf reproduces every published value checked."
+
+* Save Stata's exact results; the R package's test-paper.R must reproduce
+* them (estimates and standard errors to 1e-10), so that both languages give
+* the same numbers on the paper's data, not only the same rounded values.
+export delimited source scope key year z stat awf se df ///
+  using "r/tests/testthat/fixtures/stata_paper.csv", replace
 
 * ------------------------------------------------------------------------------
 * Part 2. Options, on the 2019 distribution of Zambia (z = $2.15)

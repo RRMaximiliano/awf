@@ -18,6 +18,9 @@ For income \(y\) and a reference income \(z\):
 | **I**, inequality index | mean of ȳ/y | average factor by which incomes must be multiplied to reach the mean |
 
 With z = $25 per day (2017 PPP), W is the World Bank's **prosperity gap**.
+As in the paper, bottom-code incomes at a fixed floor (`bcn = 0.5` for 2017
+PPP dollars per day); a percentile floor (`bcp`) is available for
+sensitivity checks.
 
 ## Installation
 

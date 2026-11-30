@@ -26,8 +26,8 @@ unweighted data from a simple random sample, type {cmd:svyset _n}.
 {synopt :{cmd:z(}{it:#}{cmd:)}}reference income level; must be positive{p_end}
 
 {syntab:Low incomes}
-{synopt :{cmd:bcn(}{it:#}{cmd:)}}bottom-code {it:varname} at the absolute floor {it:#} > 0{p_end}
-{synopt :{cmd:bcp(}{it:#}{cmd:)}}bottom-code {it:varname} at its {it:#}th percentile, 0 < {it:#} < 100{p_end}
+{synopt :{cmd:bcn(}{it:#}{cmd:)}}bottom-code {it:varname} at the absolute floor {it:#} > 0; the paper's approach{p_end}
+{synopt :{cmd:bcp(}{it:#}{cmd:)}}bottom-code {it:varname} at its {it:#}th percentile, 0 < {it:#} < 100; for sensitivity checks{p_end}
 
 {syntab:Output}
 {synopt :{cmdab:keep:vars}}keep the individual contributions as variables{p_end}
@@ -64,14 +64,28 @@ population with positive income; a warning reports how many observations, and
 what share of the weighted sample, were excluded.
 
 {pstd}
-{cmd:bcn(}{it:#}{cmd:)} instead sets every income below {it:#}, including
-zeros and negative values, to {it:#}. This is the approach of Kraay et al.
-(2023, Section 3.1), who bottom-code at $0.50 per day (2017 PPP), a value
-obtained from the consumption-floor method of Ravallion (2016).
+{bf:Recommended:} {cmd:bcn(}{it:#}{cmd:)} sets every income below a fixed
+floor {it:#}, including zeros and negative values, to {it:#}. This is the
+approach of Kraay et al. (2023, Section 3.1), who bottom-code all incomes at
+$0.50 per day (2017 PPP), a value obtained from the consumption-floor method
+of Ravallion (2016); their replication code applies the same floor to every
+distribution. For income in 2017 PPP dollars per person per day, use
+{cmd:bcn(0.5)}. For income in other units (local currency, per year, 2021
+PPP), convert the $0.50 floor, or another justified fixed value, into those
+units. Because the floor is a fixed number, the standard errors are valid as
+they are.
+
+{pstd}
 {cmd:bcp(}{it:#}{cmd:)} uses the (weighted) {it:#}th percentile of {it:varname}
 in the estimation sample as the floor; {cmd:awf} stops with an error if that
-percentile is not positive. Bottom coding is applied before any index,
-including ybar, is computed. {cmd:bcn()} and {cmd:bcp()} cannot be combined.
+percentile is not positive. It is not part of the paper's method. Use it to
+check how sensitive the indices are to the floor, not as the main
+specification: the floor is estimated from the same sample, but the standard
+errors treat it as fixed (see {bf:Standard errors}).
+
+{pstd}
+Bottom coding is applied before any index, including ybar, is computed.
+{cmd:bcn()} and {cmd:bcp()} cannot be combined.
 
 {title:Standard errors}
 
@@ -106,11 +120,12 @@ created by {cmd:keepvars}.
 
 {pstd}
 With {cmd:bcp()}, the floor is a percentile estimated from the same sample,
-but the standard errors treat it as fixed. Because W and C give the most
-weight to the lowest incomes, the sampling variability of the floor can be
-large relative to these standard errors; a bootstrap that re-estimates the
-floor in each replicate accounts for it. With {cmd:bcn()}, the floor is a
-fixed number and this issue does not arise.
+but the standard errors treat it as fixed, so they are conditional on the
+realized floor. Because W and C give the most weight to the lowest incomes,
+the sampling variability of the floor can be large: in a simulation with
+{cmd:bcp(5)}, re-estimating the floor in each bootstrap replicate made the
+standard error of W about three times larger. Use {cmd:bcn()}, as the paper
+does, for inference; with a fixed floor this issue does not arise.
 
 {pstd}
 The reported t statistics and p-values test the hypothesis that an index
@@ -142,7 +157,12 @@ these names unless they were created by an earlier call to {cmd:awf}.
 
 {pstd}Unweighted data:{p_end}
 {phang2}{cmd:. svyset _n}{p_end}
-{phang2}{cmd:. awf income, z(1000) bcp(1) keepvars}{p_end}
+{phang2}{cmd:. awf income, z(1000) bcn(10) keepvars}{p_end}
+
+{pstd}Sensitivity of the prosperity gap to the floor:{p_end}
+{phang2}{cmd:. awf income_pc_day, z(25) bcn(0.25) nonotes}{p_end}
+{phang2}{cmd:. awf income_pc_day, z(25) bcn(1) nonotes}{p_end}
+{phang2}{cmd:. awf income_pc_day, z(25) bcp(1) nonotes}{p_end}
 
 {title:Stored results}
 

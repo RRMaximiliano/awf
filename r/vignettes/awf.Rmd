@@ -63,21 +63,34 @@ c(W = unname(b["W"]), `(z/ybar) x I` = 25 / res$ybar * unname(b["I"]))
 ## Low incomes
 
 Because the indices average z/y, they are undefined at y = 0 and dominated
-by incomes close to zero. There are three choices:
+by incomes close to zero. Kraay et al. (2023, Section 3.1) bottom-code all
+incomes at a fixed floor of $0.50 per day (2017 PPP), and that is the
+recommended choice: `bcn = 0.5` for income in 2017 PPP dollars per person per
+day, or the same floor converted into your units.
 
 ```{r}
-# Default: exclude y <= 0 (the indices then describe people with y > 0)
-awf(des, ~income, z = 25)$n_dropped
-
-# An absolute floor, as in the paper ($0.50 per day in 2017 PPP)
+# The paper's approach: a fixed floor
 awf(des, ~income, z = 25, bcn = 0.5)$n_bc
 
-# A percentile of the weighted income distribution
-awf(des, ~income, z = 25, bcp = 2)$bc_value
+# The default excludes y <= 0, so the indices describe people with y > 0
+awf(des, ~income, z = 25)$n_dropped
 ```
 
-The floor matters for W and C, because they give most weight to the
-lowest incomes. Report it with the results.
+The floor matters for W and C, because they give most weight to the lowest
+incomes, so report it with the results and check how sensitive they are to
+it. `bcp` (a percentile floor) is useful for that check, but not as the main
+specification: its floor is estimated from the same sample, and the standard
+errors treat it as fixed.
+
+```{r}
+sens <- rbind(
+  `bcn = 0.25` = coef(awf(des, ~income, z = 25, bcn = 0.25, quiet = TRUE)),
+  `bcn = 0.50` = coef(awf(des, ~income, z = 25, bcn = 0.5,  quiet = TRUE)),
+  `bcn = 1.00` = coef(awf(des, ~income, z = 25, bcn = 1,    quiet = TRUE)),
+  `bcp = 2`    = coef(awf(des, ~income, z = 25, bcp = 2,    quiet = TRUE))
+)
+round(sens, 3)
+```
 
 ## Subpopulations
 
