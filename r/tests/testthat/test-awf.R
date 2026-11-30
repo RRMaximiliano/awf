@@ -81,6 +81,9 @@ test_that("bcp() follows Stata's weighted percentile rule", {
   expect_equal(awf_pctile(c(1, 2, 3), c(1, 2, 3), 50), 2.5)
   expect_equal(awf_pctile(c(1, 2, 3), c(1, 1, 4), 50), 3)
   expect_equal(awf_pctile(c(10, 20), c(1, 1), 10), 10)
+  # P falls on a cumulative weight only after rescaling, as in Stata:
+  # Stata's _pctile [aw=w], p(50) gives 6 here
+  expect_equal(awf_pctile(c(1, 2, 10), c(0.1, 0.7, 0.8), 50), 6)
 
   d0 <- d
   d0$y[1:200] <- 0
@@ -96,6 +99,8 @@ test_that("arguments are checked", {
   expect_error(awf(des, ~y, z = 80, bcn = -1), "positive")
   expect_error(awf(des, ~nope, z = 80), "not found")
   expect_error(awf(des, ~ y + wt, z = 80), "one variable")
+  expect_error(awf(des, ~ I(y * 2), z = 80), "one variable")
+  expect_error(awf(d, ~y, z = 80, weights = ~ I(wt * 2)), "one variable")
   expect_error(awf(list(), ~y, z = 80), "survey design or a data frame")
 })
 
@@ -107,12 +112,16 @@ test_that("subsets are domain estimates and leave the design alone", {
   m <- survey::svymean(~w_i, subset(des2, str <= 3))
   expect_equal(unname(coef(res)["W"]), unname(coef(m)))
   expect_equal(res$estimates$se[1], as.numeric(survey::SE(m)))
-  # The subset argument keeps the degrees of freedom of the full design
-  expect_equal(res$df, survey::degf(des))
+  # Degrees of freedom count the strata that contain the subpopulation
+  # (3 strata x 10 PSUs), as Stata's svy, subpop() does
+  expect_equal(res$df, 27)
+  expect_equal(awf(des, ~y, z = 80, subset = psu %% 2 == 0)$df,
+               survey::degf(des))
   # A subsetted design gives the same estimates and standard errors
   res2 <- awf(subset(des, str <= 3), ~y, z = 80)
   expect_equal(coef(res2), coef(res))
   expect_equal(res2$estimates$se, res$estimates$se)
+  expect_equal(res2$df, res$df)
   # The subset is evaluated in the data, with variables from the caller
   cut <- 3
   expect_equal(coef(awf(des, ~y, z = 80, subset = str <= cut)), coef(res))
@@ -136,4 +145,23 @@ test_that("methods and contributions are consistent", {
   for (x in c("W", "C", "P", "I")) {
     expect_equal(wmean(k[[x]], d$wt), unname(coef(res)[x]))
   }
+})
+
+test_that("a zero variance of I gives a zero standard error", {
+  res <- awf(data.frame(y = c(2, 2, 10, 10)), ~y, z = 8)
+  expect_equal(unname(coef(res)["I"]), 1.8)
+  expect_equal(res$estimates$se[4], 0)
+})
+
+test_that("replicate designs keep rows with zero full-sample weight", {
+  dd <- data.frame(y = c(1, 2, 4, 8), w = c(1, 1, 0, 1))
+  rw <- cbind(c(0, 1, 1, 1), c(1, 0, 1, 1), c(1, 1, 0, 1), c(1, 1, 1, 0))
+  rdes <- survey::svrepdesign(data = dd, weights = ~w, repweights = rw,
+                              type = "JK1", scale = 3 / 4,
+                              combined.weights = TRUE)
+  res <- awf(rdes, ~y, z = 8, quiet = TRUE)
+  rdes2 <- update(rdes, w_i = 8 / y)
+  m <- survey::svymean(~w_i, rdes2)
+  expect_equal(unname(coef(res)["W"]), unname(coef(m)))
+  expect_equal(res$estimates$se[1], as.numeric(survey::SE(m)))
 })

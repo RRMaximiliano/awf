@@ -83,7 +83,8 @@ lowest incomes. Report it with the results.
 
 Use `subset`, the equivalent of `if` in Stata. The estimate is a domain
 estimate: observations outside the subpopulation still contribute to the
-design, and the degrees of freedom are those of the full design.
+design. As in Stata, the degrees of freedom are the number of PSUs minus the
+number of strata, over the strata that contain the subpopulation.
 
 ```{r}
 awf(des, ~income, z = 25, bcn = 0.5, subset = urban == 1, quiet = TRUE)

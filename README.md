@@ -104,7 +104,7 @@ devtools::test("r")   # set AWF_BINS to the paper's data to include test-paper.R
 
 The R tests include `test-stata.R`, which requires the R package to reproduce
 the Stata command's estimates (to 1e-10), standard errors (to 1e-8), degrees
-of freedom, and sample counts on 14 cases: stratified, clustered,
+of freedom, and sample counts on 17 cases: stratified, clustered,
 unweighted, and jackknife designs, with subpopulations and each low-income
 option. GitHub Actions runs `R CMD check` on Linux, macOS, and Windows, the
 paper test, and the website build.

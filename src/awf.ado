@@ -37,6 +37,7 @@ program define awf, rclass
   }
   local wvar "`r(wvar)'"
   local vce  "`r(vce)'"
+  local singleunit "`r(singleunit)'"
   if "`wvar'" != "" {
     local wexp         "[aw = `wvar']"
     local weight_label "weighted"
@@ -68,6 +69,9 @@ program define awf, rclass
   * touse0: observations selected by if/in with nonmissing income
   * touse : observations used in estimation (the subpopulation)
   marksample touse0
+  * Exclude observations that svy cannot use (missing weights, strata or
+  * PSUs) before anything, including the bcp() percentile, is computed.
+  svymarkout `touse0'
   tempvar touse y flag
   quietly gen byte `touse' = `touse0'
 
@@ -154,12 +158,18 @@ program define awf, rclass
   local N_pop = e(N_subpop)
   local N_des = e(N)
   quietly gen byte `esample' = e(sample) & `touse'
+  * With singleunit(missing), svy cannot estimate the variance when a stratum
+  * has a single sampling unit; it leaves e(V) at zero and sets e(singleton).
+  local novar = e(singleton) == 1 & inlist("`singleunit'", "", "missing")
 
   matrix `G' = (1,0,0,0,0 \ 0,1,0,0,0 \ 0,0,1,0,0 \ 0,0,0,0,0)
   matrix `G'[4,4] = `b0'[1,5]
   matrix `G'[4,5] = `b0'[1,4]
   matrix `b' = (`b0'[1,1], `b0'[1,2], `b0'[1,3], `b0'[1,4] * `b0'[1,5])
   matrix `V' = `G' * `V0' * `G''
+  * The variance of I can come out marginally negative from rounding when it
+  * is zero (for example, when y takes two values); it is never negative.
+  if `V'[4,4] < 0 matrix `V'[4,4] = 0
   matrix colnames `b' = W C P I
   matrix colnames `V' = W C P I
   matrix rownames `V' = W C P I
@@ -167,6 +177,12 @@ program define awf, rclass
   tempname bpost Vpost
   matrix `bpost' = `b'
   matrix `Vpost' = `V'
+  if `novar' {
+    matrix `V' = J(4, 4, .)
+    matrix colnames `V' = W C P I
+    matrix rownames `V' = W C P I
+    local Vpost "."
+  }
   awf_post `bpost' `Vpost' `esample' `N_sub' `df' `varlist' `z' `ybar' `N_pop' `N_des'
 
   * ---------------------------------------------------------------------------
@@ -181,6 +197,10 @@ program define awf, rclass
     _col(49) as text "Design df" _col(67) "= " as result %10.0fc `df'
   display ""
   ereturn display
+  if `novar' {
+    display as error "Note: standard errors cannot be estimated because a stratum has a single sampling unit;"
+    display as error "see the singleunit() option of {help svyset}."
+  }
 
   if "`nonotes'" == "" {
     local url "https://documents.worldbank.org/en/publication/documents-reports/documentdetail/099934305302318791/idu0325015fc0a4d6046420afe405cb6b6a87b0b"
@@ -288,6 +308,7 @@ program define awf_post, eclass
   args b V esample N df depvar z ybar N_pop N_design
   if missing(`df') local dofopt ""
   else              local dofopt "dof(`df')"
+  if "`V'" == "." local V ""
   ereturn post `b' `V', esample(`esample') obs(`N') `dofopt' depname(`depvar')
   ereturn scalar z        = `z'
   ereturn scalar ybar     = scalar(`ybar')

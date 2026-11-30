@@ -36,11 +36,12 @@ gen double wt  = runiformint(1, 5)
 gen long   psu = ceil(_n / 20)
 gen byte   str = mod(psu, 10)
 gen byte   grp = mod(_n, 3)
+gen double wfrac = wt * 0.1 + 0.05 * (mod(_n, 7) == 0)
 forvalues r = 1/10 {
   gen double jk`r' = wt * (str != `r' - 1) * 10 / 9
 }
 sort id
-export delimited id y wt psu str grp jk* using "`out'/survey.csv", replace
+export delimited id y wt wfrac psu str grp jk* using "`out'/survey.csv", replace
 
 * Run every case on the data as read back from the CSV, so that Stata and R
 * use exactly the same values.
@@ -52,7 +53,7 @@ sort id
 * ------------------------------------------------------------------------------
 tempname post
 tempfile res
-postfile `post' str24 case str60 design str40 options str1 index ///
+postfile `post' str24 case str60 design str80 options str1 index ///
   double(estimate se) double(df n n_pop ybar bc_value n_bc pct_bc n_dropped pct_dropped) ///
   using `res'
 
@@ -77,6 +78,14 @@ run_case `post' "strat_bcp5"      "psu [pw=wt], strata(str)" ", z(300) bcp(5)"
 run_case `post' "strat_bcp50"     "psu [pw=wt], strata(str)" ", z(300) bcp(50)"
 run_case `post' "strat_if_bcp10"  "psu [pw=wt], strata(str)" "if grp != 2, z(120) bcp(10)"
 run_case `post' "strat_z_low"     "psu [pw=wt], strata(str)" ", z(20) bcn(1)"
+* A subpopulation inside 3 of the 10 strata: Stata omits the other strata
+* from the degrees of freedom
+run_case `post' "strat_if_strata" "psu [pw=wt], strata(str)" "if str <= 2 | (str == 5 & grp == 1), z(300)"
+
+* Fractional weights, for the weighted percentile rule
+svyset psu [pw = wfrac], strata(str)
+run_case `post' "frac_bcp25"      "psu [pw=wfrac], strata(str)" ", z(300) bcp(25)"
+run_case `post' "frac_bcp50"      "psu [pw=wfrac], strata(str)" ", z(300) bcp(50)"
 
 * Clusters, no strata
 svyset psu [pw = wt]

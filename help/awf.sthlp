@@ -86,7 +86,14 @@ ybar and mean(1/y_i).
 Observations excluded by {cmd:if}, {cmd:in}, missing {it:varname}, or
 nonpositive {it:varname} (when not bottom-coded) are treated as outside the
 subpopulation, as with {cmd:svy, subpop()}; they still contribute to the
-design. The data in memory are never changed, except for the variables
+design. Observations that {cmd:svy} cannot use (for example, with missing
+weights or PSUs) are excluded before anything, including the {cmd:bcp()}
+percentile, is computed. As with {cmd:svy, subpop()}, strata that contain no
+observation of the estimation sample are left out of the design degrees of
+freedom. If a stratum has a single sampling unit and {cmd:svyset} uses
+{cmd:singleunit(missing)} (the default), standard errors are reported as
+missing. With replicate weights, replicate estimates are kept in double
+precision. The data in memory are never changed, except for the variables
 created by {cmd:keepvars}.
 
 {pstd}

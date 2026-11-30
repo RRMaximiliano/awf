@@ -95,15 +95,22 @@ variance of \eqn{\bar{y}} and mean\eqn{(1/y_i)}. Observations with missing
 estimation domain (as with \code{subset()} on a survey design) and still
 contribute to the design. For a subpopulation, use the \code{subset}
 argument, the equivalent of \code{if} in Stata: the estimate is a domain
-estimate and the design degrees of freedom are those of the full design.
+estimate, and the degrees of freedom are the number of PSUs minus the
+number of strata over the strata that contain the subpopulation, as in
+Stata.
 Passing \code{subset(design, condition)} gives the same estimates and standard
 errors, but the survey package then drops the rows outside the
 subpopulation, so the degrees of freedom count only the remaining PSUs.
 Confidence intervals use the t distribution with the design degrees of
 freedom.
 
-These rules match the Stata command \code{awf} exactly: estimates, standard
-errors, and degrees of freedom agree with Stata to numerical precision.
+These rules match the Stata command \code{awf}: estimates, standard errors, and
+degrees of freedom agree with Stata to numerical precision. Two cases are
+handled by the survey engines themselves and can differ: a stratum with a
+single sampling unit (Stata reports missing standard errors; the survey
+package stops unless \code{options(survey.lonely.psu)} is set), and, with
+replicate weights, a replicate that contains no observation of the
+subpopulation.
 }
 
 \examples{

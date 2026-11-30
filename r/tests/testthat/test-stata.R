@@ -1,6 +1,6 @@
 # The R package must reproduce the Stata command. The fixtures are written by
 # test/make_reference.do in the repository: synthetic survey data
-# (fixtures/survey.csv) and Stata's awf results for 14 cases covering
+# (fixtures/survey.csv) and Stata's awf results for 17 cases covering
 # stratified cluster, cluster-only, unweighted, and jackknife designs, with
 # subpopulations and each low-income option (fixtures/stata_awf.csv).
 
@@ -13,6 +13,9 @@ make_design <- function(spec, data) {
     spec,
     "psu [pw=wt], strata(str)" =
       survey::svydesign(ids = ~psu, strata = ~str, weights = ~wt, data = data),
+    "psu [pw=wfrac], strata(str)" =
+      survey::svydesign(ids = ~psu, strata = ~str, weights = ~wfrac,
+                        data = data),
     "psu [pw=wt]" =
       survey::svydesign(ids = ~psu, weights = ~wt, data = data),
     "_n" =

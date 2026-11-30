@@ -273,4 +273,58 @@ forvalues k = 1/4 {
 }
 display as result "PASS 10: matches the formulas in the paper's replication code"
 
+* ------------------------------------------------------------------------------
+* 11. Edge cases found by the council review
+* ------------------------------------------------------------------------------
+* Observations svy cannot use (missing PSU) do not set the bcp() floor and get
+* no contributions with keepvars
+clear
+input y w psu
+1 1 1
+4 1 2
+9 1 3
+1000 100 .
+end
+svyset psu [pw = w]
+awf y, z(10) bcp(50) nonotes keepvars
+assert r(bc_value) == 4 & r(N) == 3
+assert reldif(r(mean_W), (10/4 + 10/4 + 10/9) / 3) < `tol'
+assert missing(W[4])
+
+* A stratum with a single PSU under singleunit(missing): standard errors are
+* missing, as in svy, not zero
+clear
+input y str psu
+1 1 1
+2 1 2
+3 2 3
+4 3 4
+end
+svyset psu, strata(str)
+awf y, z(5) nonotes
+assert !missing(r(mean_W)) & missing(r(se_W)) & missing(r(lb_W))
+
+* A zero variance of I (two income values) gives a zero standard error
+clear
+input y
+2
+2
+10
+10
+end
+svyset _n
+awf y, z(8) nonotes
+assert reldif(r(mean_I), 1.8) < `tol' & r(se_I) == 0
+
+* A subpopulation that misses whole strata: df omits those strata, as in svy
+make_survey
+gen byte sub = str <= 2
+gen double w_i = 300 / y
+quietly svy, subpop(sub): mean w_i
+local df = e(df_r)
+drop w_i sub
+awf y if str <= 2, z(300) nonotes
+assert r(df) == `df' & r(df) == 27
+display as result "PASS 11: edge cases (svy sample, single-PSU strata, zero variance, df)"
+
 display as result _newline "All awf checks passed."

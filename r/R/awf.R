@@ -36,15 +36,22 @@
 #' estimation domain (as with `subset()` on a survey design) and still
 #' contribute to the design. For a subpopulation, use the `subset`
 #' argument, the equivalent of `if` in Stata: the estimate is a domain
-#' estimate and the design degrees of freedom are those of the full design.
+#' estimate, and the degrees of freedom are the number of PSUs minus the
+#' number of strata over the strata that contain the subpopulation, as in
+#' Stata.
 #' Passing `subset(design, condition)` gives the same estimates and standard
 #' errors, but the survey package then drops the rows outside the
 #' subpopulation, so the degrees of freedom count only the remaining PSUs.
 #' Confidence intervals use the t distribution with the design degrees of
 #' freedom.
 #'
-#' These rules match the Stata command `awf` exactly: estimates, standard
-#' errors, and degrees of freedom agree with Stata to numerical precision.
+#' These rules match the Stata command `awf`: estimates, standard errors, and
+#' degrees of freedom agree with Stata to numerical precision. Two cases are
+#' handled by the survey engines themselves and can differ: a stratum with a
+#' single sampling unit (Stata reports missing standard errors; the survey
+#' package stops unless `options(survey.lonely.psu)` is set), and, with
+#' replicate weights, a replicate that contains no observation of the
+#' subpopulation.
 #'
 #' @param design A survey design from [survey::svydesign()] or
 #'   [survey::svrepdesign()], or a data frame (then `weights` gives the
@@ -131,9 +138,12 @@ awf <- function(design, y, z, bcn = NULL, bcp = NULL, subset = NULL,
   b <- c(W = unname(b0[1]), C = unname(b0[2]), P = unname(b0[3]),
          I = ybar * minv)
   V <- G %*% unname(V0) %*% t(G)
+  # The variance of I can come out marginally negative from rounding when it
+  # is zero (for example, when y takes two values); it is never negative.
+  V[4, 4] <- max(V[4, 4], 0)
   dimnames(V) <- list(names(b), names(b))
 
-  df <- awf_df(design)
+  df <- awf_df(design, prep$sample)
   se <- sqrt(diag(V))
   crit <- awf_crit(level, df)
 
@@ -239,7 +249,12 @@ awf_prepare <- function(design, y, z, bcn, bcp, weights, subset_expr = NULL,
   y <- as.numeric(y)
 
   w <- awf_weights(design)
-  sample0 <- w > 0 & !is.na(y)
+  # Rows removed by subset() on a linearization design have zero weight.
+  # Replicate-weight designs drop such rows, and a row with zero full-sample
+  # weight can still carry replicate weight, so all rows are kept.
+  in_design <- if (inherits(design, "svyrep.design")) rep(TRUE, length(y))
+               else w != 0
+  sample0 <- in_design & !is.na(y)
   if (!is.null(subset_expr)) {
     keep <- eval(subset_expr, design$variables, env)
     if (!is.logical(keep) || length(keep) != length(y)) {
@@ -307,12 +322,11 @@ awf_as_design <- function(design, weights) {
 
 awf_varname <- function(x) {
   if (inherits(x, "formula")) {
-    vars <- all.vars(x)
-    if (length(vars) != 1 || length(x) != 2) {
-      stop("Use a one-sided formula with one variable, such as `~income`.",
-           call. = FALSE)
+    if (length(x) != 2 || !is.name(x[[2]])) {
+      stop("Use a one-sided formula naming one variable, such as `~income`; ",
+           "create transformed variables in the data first.", call. = FALSE)
     }
-    return(vars)
+    return(as.character(x[[2]]))
   }
   if (is.character(x) && length(x) == 1) return(x)
   stop("Give the variable as a one-sided formula such as `~income`, or as a ",
@@ -332,27 +346,34 @@ awf_weights <- function(design) {
 }
 
 # Weighted percentile with the definition of Stata's _pctile (and centile)
-# for weighted data: with x sorted, cumulative weights W(i), and P = N p/100,
-# find the first i with W(i) > P; the percentile is (x(i-1) + x(i))/2 if
-# W(i-1) == P, and x(i) otherwise. Unit weights give the unweighted rule.
+# for weighted data: with x sorted and cumulative weight shares S(i), find the
+# first i with S(i) > p/100; the percentile is (x(i-1) + x(i))/2 if
+# S(i-1) = p/100, and x(i) otherwise. Unit weights give the unweighted rule.
+# Stata treats shares within about 1e-7 of p/100 as equal; comparing shares
+# with that tolerance reproduced Stata's _pctile in 4,400 near-tie test cases
+# (weights such as 0.1 and 0.7 whose sums are not exact in binary).
 awf_pctile <- function(x, w, p) {
+  tol <- 1e-7
   o <- order(x)
   x <- x[o]
-  W <- cumsum(w[o])
-  P <- W[length(W)] * p / 100
-  i <- which(W > P)[1]
-  if (i > 1 && W[i - 1] == P) (x[i - 1] + x[i]) / 2 else x[i]
+  S <- cumsum(w[o]) / sum(w)
+  P <- p / 100
+  i <- which(S > P + tol)[1]
+  if (i > 1 && abs(S[i - 1] - P) <= tol) (x[i - 1] + x[i]) / 2 else x[i]
 }
 
-# Design degrees of freedom of the full design, as in Stata: the number of
-# PSUs minus the number of strata, counting every row of the design (also
-# rows outside a subset), so that domain estimates keep the design's degrees
-# of freedom. Replicate-weight designs use survey::degf().
-awf_df <- function(design) {
+# Design degrees of freedom, as in Stata's svy, subpop(): the number of PSUs
+# minus the number of strata, over the strata that contain at least one
+# observation of the estimation sample. Within those strata every PSU counts,
+# including PSUs without sample observations. Replicate-weight designs use
+# survey::degf().
+awf_df <- function(design, sample) {
   if (inherits(design, "svyrep.design")) return(survey::degf(design))
   psu <- design$cluster[[1]]
   str <- design$strata[[1]]
-  length(unique(paste(str, psu, sep = "\r"))) - length(unique(str))
+  keep <- str %in% unique(str[sample])
+  length(unique(paste(str[keep], psu[keep], sep = "\r"))) -
+    length(unique(str[keep]))
 }
 
 awf_crit <- function(level, df) {
