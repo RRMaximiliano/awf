@@ -1,0 +1,9 @@
+# Keep text files LF in the repository regardless of the editor's platform.
+* text=auto eol=lf
+*.ado text eol=lf
+*.do text eol=lf
+*.sthlp text eol=lf
+*.pkg text eol=lf
+*.toc text eol=lf
+*.dta binary
+*.DTA binary

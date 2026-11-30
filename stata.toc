@@ -1,3 +1,3 @@
-v 0.0.5
-d The World Bank
-p welfarefactor - Stata program to estimate distribution-sensitive indices in Kraay et al. (2023).
+v 3
+d The World Bank Group, Development Economics Research
+p awf Average welfare factor and distribution-sensitive indices of Kraay et al. (2023)

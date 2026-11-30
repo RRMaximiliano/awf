@@ -1,7 +1,12 @@
-v 0.0.7
-d awf
+v 3
+d awf: Average welfare factor and distribution-sensitive indices of Kraay et al. (2023)
+d
+d Estimates the welfare index W, the censored welfare index C, the poverty
+d index P = C - 1, and the inequality index I from Kraay et al. (2023),
+d using the survey design declared with svyset.
+d
+d Version: 0.0.9
+d Distribution-Date: 20261129
 d The World Bank Group, Development Economics Research
-p awf
-f /src/awf.ado
-f /help/awf.sthlp
-e
+f src/awf.ado
+f help/awf.sthlp
