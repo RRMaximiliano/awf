@@ -1,0 +1,76 @@
+# R CMD check for the R package in r/.
+on:
+  push:
+    branches: [main]
+    paths: ["r/**", "reference/**", ".github/workflows/R-CMD-check.yaml"]
+  pull_request:
+    paths: ["r/**", "reference/**", ".github/workflows/R-CMD-check.yaml"]
+
+name: R-CMD-check
+
+permissions: read-all
+
+jobs:
+  R-CMD-check:
+    runs-on: ${{ matrix.config.os }}
+    name: ${{ matrix.config.os }} (${{ matrix.config.r }})
+    strategy:
+      fail-fast: false
+      matrix:
+        config:
+          - {os: ubuntu-latest, r: 'release'}
+          - {os: ubuntu-latest, r: 'oldrel-1'}
+          - {os: macos-latest,  r: 'release'}
+          - {os: windows-latest, r: 'release'}
+    env:
+      GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
+      R_KEEP_PKG_SOURCE: yes
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: r-lib/actions/setup-pandoc@v2
+
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          r-version: ${{ matrix.config.r }}
+          use-public-rspm: true
+
+      - uses: r-lib/actions/setup-r-dependencies@v2
+        with:
+          working-directory: r
+          extra-packages: any::rcmdcheck
+          needs: check
+
+      - name: The package's published values match reference/
+        if: runner.os == 'Linux'
+        run: cmp reference/paper_values.csv r/inst/extdata/paper_values.csv
+
+      - uses: r-lib/actions/check-r-package@v2
+        with:
+          working-directory: r
+          upload-snapshots: true
+          build_args: 'c("--no-manual", "--compact-vignettes=gs+qpdf")'
+
+  paper:
+    # Reproduces the published values of Kraay et al. (2023) from the paper's
+    # data (about 144 MB, downloaded and checked against its MD5).
+    runs-on: ubuntu-latest
+    env:
+      GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          use-public-rspm: true
+      - uses: r-lib/actions/setup-r-dependencies@v2
+        with:
+          working-directory: r
+          extra-packages: any::devtools, local::.
+      - name: Download the paper's binned data
+        run: |
+          curl -sL -o "$RUNNER_TEMP/bins.dta" https://snapshots.owid.io/4b/16b3f0756675e086062f289cce64a7
+          echo "4b16b3f0756675e086062f289cce64a7  $RUNNER_TEMP/bins.dta" | md5sum -c -
+          echo "AWF_BINS=$RUNNER_TEMP/bins.dta" >> "$GITHUB_ENV"
+      - name: Test against the paper
+        working-directory: r
+        run: Rscript -e 'devtools::test(filter = "paper", stop_on_failure = TRUE)'
