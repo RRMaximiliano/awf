@@ -63,7 +63,9 @@ The paper sets every income below $0.50 per day to $0.50, which is what
 units. The `bcp` argument sets the floor at a percentile of income instead.
 Use it only to check how sensitive the results are to the floor.
 
-## R and Stata give the same results
+## How the results are checked
+
+The tests compare the R package with the Stata command and with the paper:
 
 - On synthetic data, the R tests reproduce the Stata command in 20 cases.
   The cases cover stratified, clustered, unweighted, jackknife, and
