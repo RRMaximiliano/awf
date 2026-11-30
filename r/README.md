@@ -63,7 +63,7 @@ The paper sets every income below $0.50 per day to $0.50, which is what
 units. The `bcp` argument sets the floor at a percentile of income instead.
 Use it only to check how sensitive the results are to the floor.
 
-## How the results are checked
+## awf in R and Stata
 
 The tests compare the R package with the Stata command and with the paper:
 
