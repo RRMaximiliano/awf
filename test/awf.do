@@ -1,3 +1,5 @@
+adopath ++ "src"
+discard
 
 * SETUP
 clear 

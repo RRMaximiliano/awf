@@ -264,3 +264,6 @@ TSWLatexianTemp*
 *.sta
 
 notes.txt
+
+# Example datasets are kept locally only (redistribution rights unclear)
+data/

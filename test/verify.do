@@ -1,0 +1,265 @@
+* ------------------------------------------------------------------------------
+* verify.do: correctness tests for awf
+*
+* Checks awf against hand computations of Equations (1), (2), (3) and (6) of
+* Kraay et al. (2023), against Stata's own svy estimators for the standard
+* errors, and against the formulas in the paper's replication code
+* (01-do/01b-Country-Data-Main.do). Uses synthetic data only.
+*
+* Run from the repository root:  do test/verify.do
+* Every check is an -assert-; the do-file stops at the first failure.
+* ------------------------------------------------------------------------------
+clear all
+set more off
+set seed 20261129
+adopath ++ "src"
+discard
+
+local tol 1e-10
+
+* ------------------------------------------------------------------------------
+* Synthetic survey: log-normal income, 100 PSUs in 10 strata, integer weights
+* ------------------------------------------------------------------------------
+program define make_survey
+  clear
+  set obs 2000
+  gen long   id  = _n
+  gen double y   = exp(rnormal(5, 1))
+  gen double wt  = runiformint(1, 5)
+  gen long   psu = ceil(_n / 20)
+  gen byte   str = mod(psu, 10)
+  sort id
+  svyset psu [pw = wt], strata(str)
+end
+
+* ------------------------------------------------------------------------------
+* 1. Point estimates equal Equations (1), (2), (3), (6); identity W = (z/ybar) I
+* ------------------------------------------------------------------------------
+make_survey
+local z = 300
+gen double w_i = `z' / y
+gen double c_i = `z' / min(y, `z')
+summarize y [aw = wt], meanonly
+local ybar = r(mean)
+gen double i_i = `ybar' / y
+foreach v in w c i {
+  summarize `v'_i [aw = wt], meanonly
+  local h_`v' = r(mean)
+}
+
+awf y, z(`z') nonotes
+assert reldif(r(mean_W), `h_w')     < `tol'
+assert reldif(r(mean_C), `h_c')     < `tol'
+assert reldif(r(mean_P), `h_c' - 1) < `tol'
+assert reldif(r(mean_I), `h_i')     < `tol'
+assert reldif(r(ybar),   `ybar')    < `tol'
+assert reldif(r(mean_W), `z' / r(ybar) * r(mean_I)) < `tol'
+assert r(N) == 2000 & r(N_dropped) == 0 & r(N_bc) == 0
+display as result "PASS 1: point estimates match Equations (1), (2), (3), (6)"
+
+* ------------------------------------------------------------------------------
+* 2. Standard errors: W, C, P from svy: mean; I by delta method (nlcom)
+* ------------------------------------------------------------------------------
+local se_W = r(se_W)
+local se_C = r(se_C)
+local se_P = r(se_P)
+local se_I = r(se_I)
+quietly svy: mean w_i c_i
+assert reldif(`se_W', _se[w_i]) < `tol'
+assert reldif(`se_C', _se[c_i]) < `tol'
+assert reldif(`se_P', _se[c_i]) < `tol'
+gen double inv = 1 / y
+quietly svy: mean y inv
+quietly nlcom (I: _b[y] * _b[inv])
+matrix nV = r(V)
+assert reldif(`se_I', sqrt(nV[1,1])) < 1e-8
+display as result "PASS 2: standard errors match svy: mean and the delta method"
+
+* ------------------------------------------------------------------------------
+* 3. if/in keeps the data intact and uses svy, subpop()
+* ------------------------------------------------------------------------------
+make_survey
+datasignature
+local sig0 = r(datasignature)
+gen byte sub = id <= 1000
+gen double w_i = 300 / y
+quietly svy, subpop(sub): mean w_i
+local b_sub  = _b[w_i]
+local se_sub = _se[w_i]
+drop sub w_i
+awf y if id <= 1000, z(300) nonotes
+assert reldif(r(mean_W), `b_sub')  < `tol'
+assert reldif(r(se_W),   `se_sub') < `tol'
+assert r(N) == 1000
+datasignature
+assert "`r(datasignature)'" == "`sig0'"
+awf y in 1/1000, z(300) nonotes
+assert reldif(r(mean_W), `b_sub') < `tol'
+datasignature
+assert "`r(datasignature)'" == "`sig0'"
+display as result "PASS 3: if/in leave the data unchanged and match svy, subpop()"
+
+* ------------------------------------------------------------------------------
+* 4. User variables named W, C, P, I are never touched
+* ------------------------------------------------------------------------------
+make_survey
+gen W = 999
+gen C = 999
+gen P = 999
+gen I = 999
+awf y, z(300) nonotes
+assert W == 999 & C == 999 & P == 999 & I == 999
+capture awf y, z(300) nonotes keepvars
+assert _rc == 110
+assert W == 999
+drop W C P I
+awf y, z(300) nonotes keepvars
+local mW = r(mean_W)
+summarize W [aw = wt], meanonly
+assert reldif(r(mean), `mW') < `tol'
+awf y, z(300) nonotes keepvars        // re-running replaces awf's own variables
+confirm variable Z W censored C P I
+display as result "PASS 4: user variables protected; keepvars can be re-run"
+
+* ------------------------------------------------------------------------------
+* 5. Default: y <= 0 excluded from the estimation sample (as a subpopulation)
+* ------------------------------------------------------------------------------
+make_survey
+replace y = 0    in 1/15
+replace y = -5   in 16/20
+replace y = .    in 21/30
+gen byte pos = y > 0 & !missing(y)
+gen double w_i = 300 / y
+gen double c_i = 300 / min(y, 300) if pos
+quietly svy, subpop(pos): mean w_i c_i
+local bW  = _b[w_i]
+local seW = _se[w_i]
+awf y, z(300) nonotes
+assert reldif(r(mean_W), `bW')  < `tol'
+assert reldif(r(se_W),   `seW') < `tol'
+assert r(N) == 1970 & r(N_dropped) == 20 & r(N_nonpos) == 20
+display as result "PASS 5: nonpositive incomes excluded as documented"
+
+* ------------------------------------------------------------------------------
+* 6. bcn(): absolute floor, as in the paper (Section 3.1)
+* ------------------------------------------------------------------------------
+gen double ybc = max(y, 40) if !missing(y)
+gen double w_bc = 300 / ybc
+gen double c_bc = 300 / min(ybc, 300) if !missing(ybc)
+summarize ybc [aw = wt], meanonly
+local ybar = r(mean)
+gen double i_bc = `ybar' / ybc
+foreach v in w c i {
+  summarize `v'_bc [aw = wt], meanonly
+  local h_`v' = r(mean)
+}
+count if y < 40
+local nbc = r(N)
+gen byte below = y < 40 if !missing(y)
+summarize below [aw = wt], meanonly
+local pct = 100 * r(mean)
+awf y, z(300) nonotes bcn(40)
+assert reldif(r(pct_bc), `pct') < `tol'
+assert reldif(r(mean_W), `h_w') < `tol'
+assert reldif(r(mean_C), `h_c') < `tol'
+assert reldif(r(mean_I), `h_i') < `tol'
+assert r(N) == 1990 & r(N_bc) == `nbc' & r(bc_value) == 40 & r(N_dropped) == 0
+display as result "PASS 6: bcn() bottom-codes at the floor and keeps all observations"
+
+* ------------------------------------------------------------------------------
+* 7. bcp(): weighted percentile floor; error if the percentile is <= 0
+* ------------------------------------------------------------------------------
+_pctile y [aw = wt] if !missing(y), p(5)
+local p5 = r(r1)
+drop ybc w_bc
+gen double ybc  = max(y, `p5') if !missing(y)
+gen double w_bc = 300 / ybc
+summarize w_bc [aw = wt], meanonly
+local h_w = r(mean)
+awf y, z(300) nonotes bcp(5)
+assert reldif(r(mean_W), `h_w') < `tol'
+assert reldif(r(bc_value), `p5') < `tol'
+replace y = 0 in 1/300
+capture awf y, z(300) nonotes bcp(10)
+assert _rc == 498
+display as result "PASS 7: bcp() uses the weighted percentile; stops if it is <= 0"
+
+* ------------------------------------------------------------------------------
+* 8. Option errors and returned results after dotplot
+* ------------------------------------------------------------------------------
+make_survey
+capture awf y, z(0) nonotes
+assert _rc == 198
+capture awf y, z(300) bcn(10) bcp(5) nonotes
+assert _rc == 198
+capture awf y, z(300) bcp(100) nonotes
+assert _rc == 125
+awf y, z(300) nonotes dotplot
+assert !missing(r(mean_W), r(se_W), r(mean_I), r(se_I))
+graph drop _all
+svyset, clear
+capture awf y, z(300) nonotes
+assert _rc == 119
+display as result "PASS 8: option checks and returned results"
+
+* ------------------------------------------------------------------------------
+* 9. Replicate-weight designs (jackknife)
+* ------------------------------------------------------------------------------
+make_survey
+forvalues r = 1/10 {
+  gen double jk`r' = wt * (str != `r' - 1) * 10 / 9
+}
+svyset [pw = wt], jkrweight(jk*) vce(jackknife) mse
+gen double w_i = 300 / y
+quietly svy: mean w_i
+local bW  = _b[w_i]
+local seW = _se[w_i]
+awf y, z(300) nonotes
+assert reldif(r(mean_W), `bW')  < `tol'
+assert reldif(r(se_W),   `seW') < `tol'
+display as result "PASS 9: replicate-weight designs"
+
+* ------------------------------------------------------------------------------
+* 10. Same numbers as the replication code of Kraay et al. (2023)
+*     Formulas transcribed from 01-do/01b-Country-Data-Main.do: floor at
+*     $0.50, censor at z, contributions z/y, z/y^z, ybar/y, collapse [aw=pop].
+*     The original stores welf_adj as float; double is used here so that the
+*     comparison tests the algorithm rather than storage precision (float
+*     storage alone moves the results in the 7th significant digit).
+* ------------------------------------------------------------------------------
+clear
+set obs 4000
+gen byte   country = ceil(_n / 1000)
+bysort country: gen int obs = _n
+gen double welf = exp(rnormal(1 + country / 2, 1.1)) * (runiform() > 0.002)
+gen double pop  = runiform(0.001, 0.01)
+sort country obs
+
+preserve
+  gen double welf_adj = welf
+  replace welf_adj = 0.5 if welf < 0.5
+  gen double welf_c25 = welf_adj
+  replace    welf_c25 = 25 if welf_adj >= 25
+  gen double popy = pop * welf_adj
+  bysort country: egen double sumpopy = total(popy)
+  bysort country: egen double sumpop  = total(pop)
+  gen double ybar = sumpopy / sumpop
+  gen double w25 = 25 / welf_adj
+  gen double c25 = 25 / welf_c25
+  gen double i   = ybar / welf_adj
+  collapse w25 c25 i [aw = pop], by(country)
+  gen double p25 = c25 - 1
+  mkmat w25 c25 p25 i, matrix(KRAAY)
+restore
+
+svyset [pw = pop]
+forvalues k = 1/4 {
+  awf welf if country == `k', z(25) bcn(0.5) nonotes
+  assert reldif(r(mean_W), KRAAY[`k', 1]) < `tol'
+  assert reldif(r(mean_C), KRAAY[`k', 2]) < `tol'
+  assert reldif(r(mean_P), KRAAY[`k', 3]) < `tol'
+  assert reldif(r(mean_I), KRAAY[`k', 4]) < `tol'
+}
+display as result "PASS 10: matches the formulas in the paper's replication code"
+
+display as result _newline "All awf checks passed."
