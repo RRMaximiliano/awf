@@ -13,7 +13,7 @@
 ## Citation
 
 Source:
-[`DESCRIPTION`](https://github.com/RRMaximiliano/awf/blob/main/DESCRIPTION)
+[`DESCRIPTION`](https://github.com/RRMaximiliano/awf/blob/v0.1.0/DESCRIPTION)
 
 Rodriguez Ramirez R, Jolliffe D, Ozler B (2026). *awf:
 Distribution-Sensitive Welfare, Poverty, and Inequality Indices*. R
