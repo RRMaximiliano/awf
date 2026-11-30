@@ -125,30 +125,33 @@ program define awf, rclass
   quietly count if `touse0' & `y' <= 0
   local N_nonpos = r(N)
 
-  local bc_value  = .
+  * The floor is kept in a scalar: a local macro would round it to about 16
+  * digits and could move observations at the percentile across it.
+  tempname bcv
+  scalar `bcv' = .
   local N_bc      = 0
   local N_dropped = 0
   local share     = 0
 
-  if "`bcn'" != "" local bc_value = `bcn'
+  if "`bcn'" != "" scalar `bcv' = `bcn'
 
   if "`bcp'" != "" {
     quietly _pctile `y' `wexp' if `touse0', p(`bcp')
-    local bc_value = r(r1)
-    if `bc_value' <= 0 {
-      display as error "Percentile `bcp' of {it:`varlist'} is `bc_value', so it cannot be used to bottom-code."
+    scalar `bcv' = r(r1)
+    if scalar(`bcv') <= 0 {
+      display as error "Percentile `bcp' of {it:`varlist'} is `=scalar(`bcv')', so it cannot be used to bottom-code."
       display as error "Specify a higher percentile in bcp(), or an absolute floor in bcn()."
       exit 498
     }
   }
 
-  if `bc_value' < . {
-    quietly gen byte `flag' = `y' < `bc_value' if `touse0'
+  if scalar(`bcv') < . {
+    quietly gen byte `flag' = `y' < scalar(`bcv') if `touse0'
     quietly count if `touse0' & `flag'
     local N_bc = r(N)
     quietly summarize `flag' `wexp' if `touse0', meanonly
     local share = 100 * r(mean)
-    quietly replace `y' = `bc_value' if `touse0' & `flag'
+    quietly replace `y' = scalar(`bcv') if `touse0' & `flag'
   }
   else if `N_nonpos' > 0 {
     quietly gen byte `flag' = `y' <= 0 if `touse0'
@@ -266,13 +269,13 @@ program define awf, rclass
   }
 
   if "`bcn'" != "" & `N_bc' > 0 {
-    display as error _newline "Warning: `N_bc' observations`sharetxt' have {it:`varlist'} < `bc_value'," ///
-      _newline "including `N_nonpos' with {it:`varlist'} <= 0; all of them were bottom-coded to `bc_value'."
+    display as error _newline "Warning: `N_bc' observations`sharetxt' have {it:`varlist'} < `=scalar(`bcv')'," ///
+      _newline "including `N_nonpos' with {it:`varlist'} <= 0; all of them were bottom-coded to `=scalar(`bcv')'."
   }
 
   if "`bcp'" != "" & `N_bc' > 0 {
-    display as error _newline "Warning: `N_bc' observations`sharetxt' have {it:`varlist'} < `bc_value'," ///
-      _newline "including `N_nonpos' with {it:`varlist'} <= 0; all of them were bottom-coded to `bc_value'," ///
+    display as error _newline "Warning: `N_bc' observations`sharetxt' have {it:`varlist'} < `=scalar(`bcv')'," ///
+      _newline "including `N_nonpos' with {it:`varlist'} <= 0; all of them were bottom-coded to `=scalar(`bcv')'," ///
       _newline "which is percentile `bcp' of the `weight_label' distribution of {it:`varlist'}."
   }
 
@@ -341,7 +344,7 @@ program define awf, rclass
   else               return scalar pct_dropped = 0
   if `N_bc' > 0      return scalar pct_bc      = `share'
   else               return scalar pct_bc      = 0
-  return scalar bc_value  = `bc_value'
+  return scalar bc_value  = scalar(`bcv')
   return matrix b         = `b', copy
   return matrix V         = `V', copy
 end

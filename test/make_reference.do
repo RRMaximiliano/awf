@@ -38,11 +38,12 @@ gen byte   str = mod(psu, 10)
 gen byte   grp = mod(_n, 3)
 gen double wfrac = wt * 0.1 + 0.05 * (mod(_n, 7) == 0)
 gen double pstot = cond(grp == 0, 3000, cond(grp == 1, 2000, 4000))
+gen double wz    = cond(mod(_n, 97) == 0, 0, wt)
 forvalues r = 1/10 {
   gen double jk`r' = wt * (str != `r' - 1) * 10 / 9
 }
 sort id
-export delimited id y wt wfrac pstot psu str grp jk* using "`out'/survey.csv", replace
+export delimited id y wt wfrac pstot wz psu str grp jk* using "`out'/survey.csv", replace
 
 * Run every case on the data as read back from the CSV, so that Stata and R
 * use exactly the same values.
@@ -109,6 +110,11 @@ run_case `post' "srs_bcp50"       "_n" ", z(300) bcp(50)"
 svyset [pw = wt], jkrweight(jk*) vce(jackknife) mse
 run_case `post' "jk_default"      "[pw=wt], jkrweight(jk*) vce(jackknife) mse" ", z(300)"
 run_case `post' "jk_bcn_if"       "[pw=wt], jkrweight(jk*) vce(jackknife) mse" "if grp == 1, z(300) bcn(40)"
+
+* Jackknife with zero full-sample weights on some rows that keep positive
+* replicate weights: they enter the replicates but are not counted in N
+svyset [pw = wz], jkrweight(jk*) vce(jackknife) mse
+run_case `post' "jk_zero_bcp5"    "[pw=wz], jkrweight(jk*) vce(jackknife) mse" ", z(300) bcp(5)"
 
 postclose `post'
 

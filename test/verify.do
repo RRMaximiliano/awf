@@ -398,6 +398,24 @@ capture awf y, z(10) bcp(5) nonotes
 assert _rc == 198
 awf y, z(10) bcn(3) nonotes
 assert r(N_bc) == 2 & missing(r(pct_bc))
-display as result "PASS 12: replicate zero weights, stage weights, calibration"
+* The bcp() floor is used at full precision: observations at the percentile
+* are not bottom-coded
+clear
+set seed 7
+set obs 400
+gen double y = exp(rnormal(1, 1))
+gen double w = runiformint(1, 50)
+gen psu = ceil(_n / 10)
+gen str = mod(psu, 5)
+svyset psu [pw = w], strata(str)
+forvalues p = 1/60 {
+  quietly _pctile y [aw = w], p(`p')
+  scalar floor = r(r1)
+  quietly count if y < scalar(floor)
+  local n = r(N)
+  quietly awf y, z(10) bcp(`p') nonotes
+  assert r(N_bc) == `n' & r(bc_value) == scalar(floor)
+}
+display as result "PASS 12: replicate zero weights, stage weights, calibration, exact floor"
 
 display as result _newline "All awf checks passed."

@@ -112,12 +112,10 @@ handled by the survey engines themselves and can differ:
 errors; the survey package stops unless \code{options(survey.lonely.psu)} is
 set;
 \item replicate weights: a replicate that contains no observation of the
-subpopulation; and, for jackknife and BRR weights, the default degrees
-of freedom, which the survey package sets to the rank of the replicate
-weights minus one and Stata to the number of replicates minus one (they
-differ only when replicate columns are linearly dependent). Bootstrap
-and SDR weights use the normal distribution in both, unless \code{degf} (R)
-or \code{dof()} (Stata) is given;
+subpopulation. Degrees of freedom follow Stata: the number of replicates
+minus one for BRR, the survey package's value for jackknife designs,
+and the normal distribution for bootstrap and SDR weights, unless
+\code{degf} is given to \code{\link[survey:svrepdesign]{survey::svrepdesign()}};
 \item \code{bcp} at percentiles below 0.0001 or above 99.9999, where ties within
 about 1e-7 of the percentile can resolve differently.
 }

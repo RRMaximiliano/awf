@@ -81,9 +81,12 @@ test_that("bcp() follows Stata's weighted percentile rule", {
   expect_equal(awf_pctile(c(1, 2, 3), c(1, 2, 3), 50), 2.5)
   expect_equal(awf_pctile(c(1, 2, 3), c(1, 1, 4), 50), 3)
   expect_equal(awf_pctile(c(10, 20), c(1, 1), 10), 10)
-  # P falls on a cumulative weight only after rescaling, as in Stata:
+  # P falls on a cumulative weight only within rounding, as in Stata:
   # Stata's _pctile [aw=w], p(50) gives 6 here
   expect_equal(awf_pctile(c(1, 2, 10), c(0.1, 0.7, 0.8), 50), 6)
+  # Several shares within 1e-7 of P: Stata averages at the first one
+  expect_equal(awf_pctile(1:5, c(1e9, 1, 1, 1, 1e9 - 3), 50), 1.5)
+  expect_equal(awf_pctile(1:3, c(5e6, 1, 5e6 - 1), 50), 1.5)
 
   d0 <- d
   d0$y[1:200] <- 0
@@ -175,6 +178,15 @@ test_that("replicate degrees of freedom follow Stata and honor degf", {
   expect_true(is.na(res_b$df))
   expect_equal(res_b$estimates$upper[1],
                unname(coef(res_b)["W"]) + qnorm(0.975) * res_b$estimates$se[1])
+  # BRR: Stata uses the number of replicates minus one (here 8 Hadamard
+  # replicates for 6 strata, where the rank-based value would be 6)
+  brr_data <- data.frame(y = exp(rnorm(12)), psu = rep(1:2, 6),
+                         str = rep(1:6, each = 2))
+  brr <- survey::as.svrepdesign(
+    survey::svydesign(ids = ~psu, strata = ~str, data = brr_data,
+                      weights = rep(1, 12), nest = TRUE),
+    type = "BRR")
+  expect_equal(awf(brr, ~y, z = 2)$df, ncol(brr$repweights$weights) - 1)
   jdes <- survey::as.svrepdesign(des, type = "JKn")
   expect_equal(awf(jdes, ~y, z = 80)$df, as.numeric(survey::degf(jdes)))
   rw <- matrix(c(2, 0, 1, 1, 0, 2, 1, 1, 1, 1, 2, 0, 1, 1, 0, 2), 4)

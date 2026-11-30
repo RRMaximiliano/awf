@@ -5,4 +5,4 @@
   standard errors from the survey design; `awf_contributions()` returns each
   observation's contribution.
 * Estimates, standard errors, and degrees of freedom match the Stata command
-  on 19 test cases, and both reproduce 71 published values of the paper.
+  on 20 test cases, and both reproduce 71 published values of the paper.

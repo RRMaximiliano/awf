@@ -52,12 +52,10 @@
 #'   errors; the survey package stops unless `options(survey.lonely.psu)` is
 #'   set;
 #' * replicate weights: a replicate that contains no observation of the
-#'   subpopulation; and, for jackknife and BRR weights, the default degrees
-#'   of freedom, which the survey package sets to the rank of the replicate
-#'   weights minus one and Stata to the number of replicates minus one (they
-#'   differ only when replicate columns are linearly dependent). Bootstrap
-#'   and SDR weights use the normal distribution in both, unless `degf` (R)
-#'   or `dof()` (Stata) is given;
+#'   subpopulation. Degrees of freedom follow Stata: the number of replicates
+#'   minus one for BRR, the survey package's value for jackknife designs,
+#'   and the normal distribution for bootstrap and SDR weights, unless
+#'   `degf` is given to [survey::svrepdesign()];
 #' * `bcp` at percentiles below 0.0001 or above 99.9999, where ties within
 #'   about 1e-7 of the percentile can resolve differently.
 #'
@@ -173,7 +171,9 @@ awf <- function(design, y, z, bcn = NULL, bcp = NULL, subset = NULL,
     variable    = prep$yname,
     z           = z,
     ybar        = ybar,
-    n           = sum(prep$sample),
+    # As Stata's e(N_sub): rows with zero full-sample weight can enter
+    # replicate weights but are not counted
+    n           = sum(prep$sample & prep$w != 0),
     n_pop       = sum(prep$w[prep$sample]),
     df          = df,
     level       = level,
@@ -375,13 +375,16 @@ awf_weights <- function(design) {
 # Stata.
 awf_pctile <- function(x, w, p) {
   tol <- 1e-7
+  n <- length(x)
   o <- order(x)
   x <- x[o]
   S <- cumsum(w[o]) / sum(w)
   P <- p / 100
-  i <- which(S > P + tol)[1]
-  if (is.na(i)) i <- length(x)
-  if (i > 1 && abs(S[i - 1] - P) <= tol) (x[i - 1] + x[i]) / 2 else x[i]
+  # The first share that reaches P (within the tolerance): if it equals P,
+  # average with the next value
+  i <- which(S >= P - tol)[1]
+  if (is.na(i)) i <- n
+  if (i < n && abs(S[i] - P) <= tol) (x[i] + x[i + 1]) / 2 else x[i]
 }
 
 # Design degrees of freedom, as in Stata's svy, subpop(): the number of PSUs
@@ -389,16 +392,26 @@ awf_pctile <- function(x, w, p) {
 # observation of the estimation sample. Within those strata every PSU in the
 # design counts, including PSUs without sample observations; rows removed by
 # subset() on the design do not count. Replicate-weight designs use
-# survey::degf(), except that, as in Stata, bootstrap and
-# successive-difference weights use the normal distribution unless the
-# degrees of freedom were given to svrepdesign().
+# survey::degf(), except that, as in Stata, BRR uses the number of
+# replicates minus one and bootstrap and successive-difference weights use the
+# normal distribution, unless the degrees of freedom were given to
+# svrepdesign().
 awf_df <- function(design, sample, in_design) {
   if (inherits(design, "svyrep.design")) {
     df <- survey::degf(design)
+    if (isTRUE(attr(df, "set-by-user"))) return(as.numeric(df))
     if (design$type %in% c("bootstrap", "subbootstrap", "mrbbootstrap",
-                           "successive-difference", "ACS") &&
-        !isTRUE(attr(df, "set-by-user"))) {
+                           "successive-difference", "ACS")) {
       return(NA_real_)
+    }
+    # Stata uses the number of replicates minus one for BRR; the survey
+    # package uses the rank of the replicate weights, which is smaller when
+    # the Hadamard matrix has more columns than there are strata
+    if (design$type %in% c("BRR", "Fay")) {
+      rw <- design$repweights
+      nrep <- if (inherits(rw, "repweights_compressed")) ncol(rw$weights)
+              else ncol(rw)
+      return(nrep - 1)
     }
     return(as.numeric(df))
   }
