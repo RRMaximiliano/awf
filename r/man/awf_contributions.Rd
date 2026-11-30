@@ -16,37 +16,38 @@ awf_contributions(
 }
 \arguments{
 \item{design}{A survey design from \code{\link[survey:svydesign]{survey::svydesign()}} or
-\code{\link[survey:svrepdesign]{survey::svrepdesign()}}, or a data frame (then \code{weights} gives the
-sampling weights, and the data are treated as a simple random sample).}
+\code{\link[survey:svrepdesign]{survey::svrepdesign()}}, or a data frame. A data frame is treated as a
+simple random sample, with sampling weights from \code{weights}.}
 
-\item{y}{The income variable: a one-sided formula such as \code{~income}, or a
-string.}
+\item{y}{The income variable, as a one-sided formula such as \code{~income} or
+as a string.}
 
-\item{z}{Reference income level, a positive number.}
+\item{z}{Reference income, a positive number.}
 
-\item{bcn}{Optional fixed floor for bottom coding, a positive number; the
-paper's approach (\code{bcn = 0.5} for 2017 PPP dollars per day).}
+\item{bcn}{Optional fixed floor, a positive number. This is the paper's
+method. Use \code{bcn = 0.5} for income in 2017 PPP dollars per day.}
 
-\item{bcp}{Optional percentile for bottom coding, strictly between 0 and
-100, for sensitivity checks. Cannot be combined with \code{bcn}.}
+\item{bcp}{Optional percentile for the floor, strictly between 0 and 100.
+Use it for sensitivity checks. You cannot combine it with \code{bcn}.}
 
 \item{subset}{Optional logical condition, evaluated in the data, that
-defines a subpopulation (for example \code{subset = region == "North"}).}
+defines a subpopulation, such as \code{subset = region == "North"}.}
 
-\item{weights}{Sampling weights when \code{design} is a data frame: a one-sided
-formula, a string, or a numeric vector. Ignored for survey designs.}
+\item{weights}{Sampling weights when \code{design} is a data frame, as a
+one-sided formula, a string, or a numeric vector. Ignored for survey
+designs.}
 }
 \value{
-A data frame with one row per row of the design's data, in the
-same order, and columns \code{z}, \code{y} (income after bottom coding),
+A data frame with one row for each row of the design's data, in
+the same order. The columns are \code{z}, \code{y} (income after the floor),
 \code{censored} (\eqn{\min(y, z)}), \code{W}, \code{C}, \code{P}, \code{I}, and \code{in_sample}.
 Contributions are \code{NA} outside the estimation sample.
 }
 \description{
-Returns each observation's contribution to W, C, P, and I, after the same
-sample selection and bottom coding as \code{\link[=awf]{awf()}}. The weighted means of the
+Returns each observation's contribution to W, C, P, and I. It applies the
+same estimation sample and floor as \code{\link[=awf]{awf()}}. The weighted means of the
 columns \code{W}, \code{C}, \code{P}, and \code{I} over the estimation sample are the indices.
-This is the R equivalent of the \code{keepvars} option of the Stata command.
+It is the R equivalent of the \code{keepvars} option of the Stata command.
 }
 \examples{
 d <- data.frame(income = c(5, 10, 20, 40, 0), weight = c(1, 2, 1, 1, 1))

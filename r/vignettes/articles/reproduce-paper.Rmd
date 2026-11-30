@@ -7,15 +7,16 @@ knitr::opts_chunk$set(collapse = TRUE, comment = "#>")
 ```
 
 This article recomputes the published results of Kraay et al. (2023) with
-awf, from the same data and with the same settings as the paper.
+awf. It uses the same data and settings as the paper.
 
-## Data
+## Get the paper's data
 
-The paper uses the 1000-bin global income distribution of Mahler, Yonzan and
-Lakner (2022), in 2017 PPP dollars per person per day, 1990–2019. The World
-Bank link in the paper's replication package no longer works. We download
-Our World in Data's archived copy and check that it is the same file
-(MD5 `4b16b3f0756675e086062f289cce64a7`).
+The paper uses the global income distribution of Mahler, Yonzan, and Lakner
+(2022). It has 1,000 bins per country and year, from 1990 to 2019, in 2017
+PPP dollars per person per day. The World Bank link in the paper's
+replication package no longer works. The code below downloads the copy that
+Our World in Data archived, and checks its MD5 checksum,
+`4b16b3f0756675e086062f289cce64a7`, against the original file's.
 
 ```{r data}
 library(awf)
@@ -38,11 +39,11 @@ bins <- as.data.frame(haven::read_dta(bins_file))
 bins <- bins[bins$year %in% c(1990, 2018, 2019), ]
 ```
 
-## Settings
+## Use the paper's settings
 
-The paper weights each bin by its population and bottom-codes incomes at
-$0.50 per day (Section 3.1). In awf, that is `weights = ~pop` and
-`bcn = 0.5`:
+The paper weights each bin by its population. It sets every income below
+$0.50 per day to $0.50 (Section 3.1). In awf, these settings are
+`weights = ~pop` and `bcn = 0.5`:
 
 ```{r settings}
 paper_awf <- function(rows, z) {
@@ -50,7 +51,7 @@ paper_awf <- function(rows, z) {
 }
 ```
 
-## Table 3.1: the world, 1990 and 2019
+## Table 3.1: the world in 1990 and 2019
 
 ```{r table31}
 t31 <- do.call(rbind, lapply(c(1990, 2019), function(yr) {
@@ -67,9 +68,11 @@ rownames(t31) <- NULL
 knitr::kable(t31, digits = 2)
 ```
 
-The paper reports W = 2.95 and 1.36, mean income 11.6 and 18.0, and I = 5.02
-and 3.58 in 1990 and 2019, with C = 3.15 and 1.66 and P = 2.15 and 0.66 at
-z = $6.85, and C = 1.31 and 1.05 and P = 0.31 and 0.05 at z = $2.15.
+The paper reports these values for 1990 and 2019:
+
+- W is 2.95 and 1.36, mean income is 11.6 and 18.0, and I is 5.02 and 3.58.
+- At z = $6.85, C is 3.15 and 1.66, and P is 2.15 and 0.66.
+- At z = $2.15, C is 1.31 and 1.05, and P is 0.31 and 0.05.
 
 ## Table 3.2: country comparisons
 
@@ -108,13 +111,14 @@ rownames(pg) <- NULL
 knitr::kable(pg, digits = 1)
 ```
 
-`OHI` is the paper's "Rest of the world".
+The region `OHI` is the paper's "Rest of the world".
 
-## Every published value, checked
+## Check every published value
 
-The package includes the 71 values printed in the paper that we check, with
-the number of decimals shown (the same file the Stata example uses). Each
-awf estimate rounds to the published value:
+The package includes 71 values printed in the paper, with the number of
+decimals that the paper shows. The Stata example `test/awf_example.do` uses
+the same file. The code below checks that each awf estimate rounds to the
+published value:
 
 ```{r check}
 ref <- utils::read.csv(system.file("extdata", "paper_values.csv",

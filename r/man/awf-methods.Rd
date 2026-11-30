@@ -26,16 +26,17 @@
 
 \item{...}{Ignored.}
 
-\item{parm}{Indices for which to return intervals (names or positions).}
+\item{parm}{The indices for which to return intervals, as names or
+positions.}
 
 \item{level}{Confidence level.}
 
 \item{row.names, optional}{Ignored.}
 }
 \value{
-\code{coef()} returns a named vector of the four indices, \code{vcov()} their
-variance matrix, \code{confint()} a matrix of confidence intervals, and
-\code{as.data.frame()} the table of estimates.
+\code{coef()} returns a named vector of the four indices. \code{vcov()}
+returns their variance matrix. \code{confint()} returns a matrix of
+confidence intervals. \code{as.data.frame()} returns the table of estimates.
 }
 \description{
 Methods for awf results

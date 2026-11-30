@@ -1,15 +1,16 @@
 #' Methods for awf results
 #'
 #' @param x,object An object returned by [awf()].
-#' @param parm Indices for which to return intervals (names or positions).
+#' @param parm The indices for which to return intervals, as names or
+#'   positions.
 #' @param level Confidence level.
 #' @param digits Number of significant digits to print.
 #' @param row.names,optional Ignored.
 #' @param ... Ignored.
 #' @name awf-methods
-#' @return `coef()` returns a named vector of the four indices, `vcov()` their
-#'   variance matrix, `confint()` a matrix of confidence intervals, and
-#'   `as.data.frame()` the table of estimates.
+#' @return `coef()` returns a named vector of the four indices. `vcov()`
+#'   returns their variance matrix. `confint()` returns a matrix of
+#'   confidence intervals. `as.data.frame()` returns the table of estimates.
 NULL
 
 #' @rdname awf-methods

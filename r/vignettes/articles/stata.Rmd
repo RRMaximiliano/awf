@@ -2,10 +2,10 @@
 title: "Using awf in Stata"
 ---
 
-The Stata command `awf` estimates the same indices with the same rules as
-the R function, and the two agree to numerical precision.
+The Stata command `awf` estimates the same indices as the R function, with
+the same rules. The two give the same results to numerical precision.
 
-## Installation
+## Install the command
 
 ```stata
 net install awf, from("https://raw.githubusercontent.com/rrmaximiliano/awf/main") replace
@@ -18,47 +18,54 @@ help awf
 awf varname [if] [in], z(#) [bcn(#) bcp(#) keepvars dotplot nonotes]
 ```
 
-The data must be declared with `svyset`; weights, strata, clusters, and
-replicate weights are taken from the design. For unweighted data from a
-simple random sample, type `svyset _n`.
+Declare the survey design with `svyset` before you run `awf`. The command
+takes the weights, strata, clusters, and replicate weights from the design.
+For unweighted data from a simple random sample, type `svyset _n`.
+
+Each Stata option has an R equivalent:
 
 | Stata | R | Meaning |
 |---|---|---|
 | `z(#)` | `z =` | reference income |
-| `bcn(#)` | `bcn =` | fixed floor for bottom coding (the paper's approach) |
+| `bcn(#)` | `bcn =` | fixed floor for low incomes, the paper's method |
 | `bcp(#)` | `bcp =` | percentile floor, for sensitivity checks |
-| `if` / `in` | `subset =` | subpopulation (domain estimate) |
-| `keepvars` | `awf_contributions()` | individual contributions |
+| `if`, `in` | `subset =` | subpopulation, estimated as a domain |
+| `keepvars` | `awf_contributions()` | each observation's contributions |
 | `dotplot` | `plot()` of `awf_contributions()` | contributions against income |
 | `svyset` | `svydesign()`, `svrepdesign()` | survey design |
 
-## Example
+## Estimate the prosperity gap
 
 ```stata
 svyset psu [pw = weight], strata(stratum)
 
-* Prosperity gap with the paper's floor of $0.50 per day
+* All households, with the paper's floor of $0.50 per day
 awf income, z(25) bcn(0.5)
 
-* A subpopulation
+* Urban households only
 awf income if urban == 1, z(25) bcn(0.5)
 
-* Results are stored in r() and posted in e()
+* Use the stored and posted results
 display r(mean_W) "  " r(se_W) "  [" r(lb_W) ", " r(ub_W) "]"
 nlcom ln(_b[W])
 ```
 
 ## Stored results
 
-`r(mean_X)`, `r(se_X)`, `r(lb_X)`, `r(ub_X)`, and `r(pval_X)` for
-X = W, C, P, I; `r(ybar)`, `r(z)`, `r(N)`, `r(N_pop)`, `r(df)`,
-`r(N_nonpos)`, `r(N_dropped)`, `r(pct_dropped)`, `r(N_bc)`, `r(pct_bc)`,
-`r(bc_value)`; matrices `r(b)` and `r(V)`; and `e(b)`, `e(V)`,
-`e(sample)`, `e(df_r)`.
+`awf` stores these results in `r()`:
 
-## Reproducing the paper in Stata
+- `r(mean_X)`, `r(se_X)`, `r(lb_X)`, `r(ub_X)`, and `r(pval_X)`, for each
+  index X = W, C, P, I
+- `r(ybar)`, `r(z)`, `r(N)`, `r(N_pop)`, and `r(df)`
+- `r(N_nonpos)`, `r(N_dropped)`, `r(pct_dropped)`, `r(N_bc)`, `r(pct_bc)`,
+  and `r(bc_value)`
+- the matrices `r(b)` and `r(V)`
 
-`test/awf_example.do` in the repository recomputes the 71 published values
-in `reference/paper_values.csv`, and `test/replicate_paper.do` compares the
+It also posts `e(b)`, `e(V)`, `e(sample)`, and `e(df_r)`.
+
+## Reproduce the paper in Stata
+
+In the repository, `test/awf_example.do` recomputes the 71 published values
+in `reference/paper_values.csv`. `test/replicate_paper.do` compares the
 command with every value saved by the paper's replication package. Both
-download their inputs on first use.
+scripts download their inputs the first time they run.

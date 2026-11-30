@@ -1,142 +1,164 @@
 #' Distribution-sensitive welfare, poverty, and inequality indices
 #'
-#' Estimates the four indices of Kraay et al. (2023) for an income (or
-#' consumption) variable and a reference income `z`, with standard errors
-#' that follow the survey design:
+#' Estimates the four indices of Kraay et al. (2023) for an income or
+#' consumption variable and a reference income `z`. Standard errors follow
+#' the survey design. Each index is a survey-weighted mean over the
+#' estimation sample:
 #'
-#' * **W**, the welfare index, the mean of \eqn{z/y_i} (Equation 1): the
-#'   average factor by which incomes must be multiplied to reach `z`.
-#' * **C**, the censored welfare index, the mean of \eqn{z/\min(y_i, z)}
-#'   (Equation 2): W after top-coding incomes at `z`.
-#' * **P**, the poverty index, \eqn{C - 1} (Equation 3): the average growth
-#'   rate needed to reach `z`, zero for people at or above `z`.
-#' * **I**, the inequality index, the mean of \eqn{\bar{y}/y_i} (Equation 6).
+#' * W, the welfare index, is the mean of \eqn{z/y_i} (Equation 1). It is
+#'   the average factor by which incomes must be multiplied to reach `z`.
+#' * C, the censored welfare index, is the mean of \eqn{z/\min(y_i, z)}
+#'   (Equation 2). It is W after incomes above `z` are set to `z`.
+#' * P, the poverty index, is \eqn{C - 1} (Equation 3). It is the average
+#'   growth rate needed to reach `z`. People at or above `z` contribute 0.
+#' * I, the inequality index, is the mean of \eqn{\bar{y}/y_i} (Equation 6).
 #'
-#' The indices satisfy \eqn{W = (z/\bar{y}) I}. With `z = 25` and income in
-#' 2017 PPP dollars per person per day, W is the World Bank's prosperity gap.
+#' The indices satisfy \eqn{W = (z/\bar{y}) I}. When `z = 25` and income is
+#' in 2017 PPP dollars per person per day, W is the World Bank's prosperity
+#' gap.
 #'
 #' @section Low incomes:
-#' The indices are undefined for \eqn{y_i \le 0} and dominated by incomes
-#' close to zero. By default, observations with `y <= 0` are excluded, so the
-#' indices describe the population with positive income, and a warning reports
-#' how many observations were excluded.
+#' The indices divide `z` by each income. They are undefined for incomes at
+#' or below zero, and incomes close to zero dominate them. `awf()` handles
+#' low incomes in one of three ways.
 #'
-#' **Recommended:** `bcn` sets every income below a fixed floor, including
-#' zeros and negative values, to that floor. This is the approach of Kraay et
-#' al. (2023, Section 3.1), who bottom-code all incomes at 0.50 dollars per
-#' day (2017 PPP), a value obtained from the consumption-floor method of
-#' Ravallion (2016). For income in 2017 PPP dollars per person per day, use
-#' `bcn = 0.5`; for income in other units, convert that floor (or another
-#' justified fixed value) into those units. Because the floor is a fixed
-#' number, the standard errors are valid as they are.
+#' **A fixed floor, the recommended method.** `bcn` sets every income below
+#' the floor to the floor, including zero and negative incomes. Kraay et al.
+#' (2023, Section 3.1) set every income below 0.50 dollars per day to 0.50,
+#' in 2017 PPP dollars. They took the value from the consumption-floor method
+#' of Ravallion (2016). For income in 2017 PPP dollars per person per day,
+#' use `bcn = 0.5`. For income in other units, convert that floor into those
+#' units. Because the floor is a fixed number, the standard errors need no
+#' adjustment.
 #'
-#' `bcp` uses a percentile of `y` in the estimation sample (weighted by the
-#' sampling weights) as the floor, and stops if that percentile is not
-#' positive. It is not part of the paper's method: use it to check how
-#' sensitive the indices are to the floor, not as the main specification,
-#' because the floor is estimated from the same sample but the standard
-#' errors treat it as fixed (see Standard errors). Bottom coding happens
-#' before any index, including \eqn{\bar{y}}, is computed.
+#' **A percentile floor, for sensitivity checks.** `bcp` sets the floor at a
+#' percentile of `y` in the estimation sample, weighted by the sampling
+#' weights. `awf()` stops with an error if that percentile is zero or
+#' negative. The paper does not use this method. Use it to see how much the
+#' indices change with the floor, not for your main estimates. The floor
+#' comes from the same sample, but the standard errors treat it as fixed.
+#'
+#' **No floor, the default.** `awf()` excludes observations with `y <= 0`.
+#' The indices then describe only the population with positive income. A
+#' warning reports how many observations were excluded.
+#'
+#' `awf()` applies the floor before it computes any index, including
+#' \eqn{\bar{y}}. It treats non-finite incomes, `Inf` and `NaN`, as missing.
+#'
+#' @section Subpopulations:
+#' Use the `subset` argument for a subpopulation. It is the equivalent of
+#' `if` in Stata. Observations outside the subpopulation still contribute to
+#' the design, so the estimate is a domain estimate. The same holds for
+#' observations with missing `y`, and for observations with `y <= 0` when
+#' there is no floor.
+#'
+#' The degrees of freedom are the number of PSUs minus the number of strata,
+#' counted over the strata that contain the subpopulation, as in Stata.
+#' Passing `subset(design, condition)` instead gives the same estimates and
+#' standard errors. In that case, the survey package drops the rows outside
+#' the subpopulation, and the degrees of freedom count only the PSUs that
+#' remain.
 #'
 #' @section Standard errors:
-#' W, C, and P are survey means of individual contributions, estimated with
-#' [survey::svymean()]. The standard error of I accounts for the sampling
-#' variability of \eqn{\bar{y}}: \eqn{I = \bar{y} \times} mean\eqn{(1/y_i)}, and
-#' its variance comes from the delta method applied to the joint survey
-#' variance of \eqn{\bar{y}} and mean\eqn{(1/y_i)}.
-#' With `bcp`, the floor is a percentile estimated from the same sample, but
-#' the standard errors treat it as fixed, so they are conditional on the
-#' realized floor. Because W and C give the most weight to the lowest
-#' incomes, the sampling variability of the floor can be large: in a
-#' simulation with `bcp = 5`, re-estimating the floor in each bootstrap
-#' replicate made the standard error of W about three times larger. Use
-#' `bcn`, as the paper does, for inference.
+#' W, C, and P are survey means of each observation's contribution, from
+#' [survey::svymean()]. For I, `awf()` writes
+#' \eqn{I = \bar{y} \times} mean\eqn{(1/y_i)}. It then applies the delta
+#' method to the joint survey variance of \eqn{\bar{y}} and
+#' mean\eqn{(1/y_i)}, so the standard error of I accounts for the estimation
+#' of \eqn{\bar{y}}. Confidence intervals use the t distribution with the
+#' design degrees of freedom.
 #'
-#' Observations with missing
-#' `y`, or with `y <= 0` when not bottom-coded, are treated as outside the
-#' estimation domain (as with `subset()` on a survey design) and still
-#' contribute to the design. For a subpopulation, use the `subset`
-#' argument, the equivalent of `if` in Stata: the estimate is a domain
-#' estimate, and the degrees of freedom are the number of PSUs minus the
-#' number of strata over the strata that contain the subpopulation, as in
-#' Stata.
-#' Passing `subset(design, condition)` gives the same estimates and standard
-#' errors, but the survey package then drops the rows outside the
-#' subpopulation, so the degrees of freedom count only the remaining PSUs.
-#' Confidence intervals use the t distribution with the design degrees of
-#' freedom.
+#' With `bcp`, the standard errors treat the estimated floor as fixed. They
+#' are therefore conditional on the floor that the sample produced. W and C
+#' give the most weight to the lowest incomes, so the floor's sampling
+#' variability can be large. In a simulation with `bcp = 5`, re-estimating
+#' the floor in each bootstrap replicate made the standard error of W about
+#' three times larger. For inference, use a fixed floor with `bcn`, as the
+#' paper does.
 #'
-#' These rules match the Stata command `awf`: estimates, standard errors, and
-#' degrees of freedom agree with Stata to numerical precision. A few cases are
-#' handled by the survey engines themselves and can differ:
-#' * a stratum with a single sampling unit: Stata reports missing standard
-#'   errors; the survey package stops unless `options(survey.lonely.psu)` is
-#'   set;
-#' * replicate weights: a replicate that contains no observation of the
-#'   subpopulation. Degrees of freedom follow Stata for the full sample: the
-#'   number of replicates minus one for BRR, the survey package's value for
-#'   jackknife designs, and the normal distribution for bootstrap and SDR
-#'   weights, unless `degf` is given to [survey::svrepdesign()]. For a
+#' @section Agreement with Stata:
+#' `awf()` follows the same rules as the Stata command `awf`. Estimates,
+#' standard errors, and degrees of freedom agree with Stata to numerical
+#' precision. In the following cases, the Stata and R survey engines handle
+#' the design differently, and results can differ:
+#'
+#' * A stratum with a single sampling unit. Stata reports missing standard
+#'   errors. The survey package stops with an error unless
+#'   `options(survey.lonely.psu)` is set.
+#' * A replicate weight that gives zero weight to every observation of the
+#'   subpopulation.
+#' * Degrees of freedom with replicate weights. For the full sample, R
+#'   follows Stata: the number of replicates minus one for BRR, and the
+#'   normal distribution for bootstrap and successive-difference weights.
+#'   For jackknife weights, R uses [survey::degf()], which equals Stata's
+#'   value when Stata's `jkrweight()` has the `stratum()` option. Without
+#'   that option, Stata uses the number of replicates minus one. For a
 #'   subpopulation with jackknife weights, Stata counts only the replicates
 #'   that change the weight of a subpopulation observation, so its degrees
-#'   of freedom (and confidence intervals) can be smaller than R's; give
-#'   `degf` to [survey::svrepdesign()] to use Stata's value;
-#' * a PSU in which every observation has zero weight: R cannot tell it from
-#'   rows removed by `subset()` and leaves it out of the degrees of freedom;
-#'   Stata counts it;
-#' * Stata's `svyset ..., dofsubpop`, which changes Stata's degrees of
-#'   freedom for subpopulations and has no counterpart in R;
-#' * `bcp` when a cumulative weight share falls within about 1e-7 of the
-#'   percentile without equaling it, and at percentiles below 0.0001 or
-#'   above 99.9999: Stata's `_pctile` resolves such near-ties with its own
-#'   floating-point rules, which R reproduces in 8,300 stress cases but not
-#'   in every constructed one;
-#' * poststratified designs with a subpopulation that misses whole sampling
-#'   strata: the survey package includes those strata in the variance,
-#'   because they affect the poststratification weights; Stata omits them;
-#' * jackknife degrees of freedom: R uses [survey::degf()], which equals
-#'   Stata's when `jkrweight()` is given `stratum()`; without it, Stata uses
-#'   the number of replicates minus one.
+#'   of freedom can be smaller. To use a specific value in R, pass `degf` to
+#'   [survey::svrepdesign()].
+#' * A PSU in which every observation has zero weight. R cannot tell it
+#'   apart from rows that `subset()` removed, and leaves it out of the
+#'   degrees of freedom. Stata counts it.
+#' * Stata's `svyset, dofsubpop` setting, which changes Stata's degrees of
+#'   freedom for subpopulations. R has no equivalent.
+#' * A poststratified design with a subpopulation that misses whole sampling
+#'   strata. The survey package includes those strata in the variance,
+#'   because they affect the poststratification weights. Stata leaves them
+#'   out.
+#' * `bcp` when a cumulative weight share is within about 1e-7 of the
+#'   percentile but not equal to it, or when the percentile is below 0.0001
+#'   or above 99.9999. Stata's `_pctile` resolves these near-ties with its
+#'   own floating-point arithmetic. R matches it in 8,300 test cases but not
+#'   in every constructed case.
 #'
-#' With calibrated designs, R uses the calibrated weights for `bcp`; the
-#' Stata command does not allow `bcp()` with `svyset` calibration.
-#'
-#' Non-finite incomes (`Inf`, `NaN`) are treated as missing.
+#' With calibrated designs, R uses the calibrated weights for `bcp`. The
+#' Stata command does not allow `bcp()` with calibrated weights.
 #'
 #' @param design A survey design from [survey::svydesign()] or
-#'   [survey::svrepdesign()], or a data frame (then `weights` gives the
-#'   sampling weights, and the data are treated as a simple random sample).
-#' @param y The income variable: a one-sided formula such as `~income`, or a
-#'   string.
-#' @param z Reference income level, a positive number.
-#' @param bcn Optional fixed floor for bottom coding, a positive number; the
-#'   paper's approach (`bcn = 0.5` for 2017 PPP dollars per day).
-#' @param bcp Optional percentile for bottom coding, strictly between 0 and
-#'   100, for sensitivity checks. Cannot be combined with `bcn`.
+#'   [survey::svrepdesign()], or a data frame. A data frame is treated as a
+#'   simple random sample, with sampling weights from `weights`.
+#' @param y The income variable, as a one-sided formula such as `~income` or
+#'   as a string.
+#' @param z Reference income, a positive number.
+#' @param bcn Optional fixed floor, a positive number. This is the paper's
+#'   method. Use `bcn = 0.5` for income in 2017 PPP dollars per day.
+#' @param bcp Optional percentile for the floor, strictly between 0 and 100.
+#'   Use it for sensitivity checks. You cannot combine it with `bcn`.
 #' @param subset Optional logical condition, evaluated in the data, that
-#'   defines a subpopulation (for example `subset = region == "North"`).
-#' @param weights Sampling weights when `design` is a data frame: a one-sided
-#'   formula, a string, or a numeric vector. Ignored for survey designs.
+#'   defines a subpopulation, such as `subset = region == "North"`.
+#' @param weights Sampling weights when `design` is a data frame, as a
+#'   one-sided formula, a string, or a numeric vector. Ignored for survey
+#'   designs.
 #' @param level Confidence level for the intervals.
-#' @param quiet If `TRUE`, suppress the messages on bottom coding and the
-#'   warning on excluded observations.
+#' @param quiet If `TRUE`, `awf()` does not print the message about the floor
+#'   or the warning about excluded observations.
 #'
-#' @return An object of class `"awf"`, with methods for [print()],
-#'   [coef()], [vcov()], [confint()], and [as.data.frame()]. Its elements
-#'   include `estimates` (a data frame with columns `index`, `estimate`, `se`,
-#'   `lower`, `upper`), `vcov`, `z`, `ybar` (mean income after bottom
-#'   coding), `n` (observations in the estimation sample), `n_pop` (estimated
-#'   population size), `df` (design degrees of freedom), `bc_value`, `n_bc`,
-#'   `pct_bc` (weighted percentage bottom-coded), `n_nonpos`, `n_dropped`, and
-#'   `pct_dropped` (weighted percentage excluded because `y <= 0`).
+#' @return An object of class `"awf"`, with methods for [print()], [coef()],
+#'   [vcov()], [confint()], and [as.data.frame()]. Its elements include:
+#'
+#'   * `estimates`, a data frame with the columns `index`, `estimate`, `se`,
+#'     `lower`, and `upper`
+#'   * `vcov`, the variance matrix of the estimates
+#'   * `z`, the reference income
+#'   * `ybar`, mean income after the floor
+#'   * `n`, the number of observations in the estimation sample
+#'   * `n_pop`, the estimated population size
+#'   * `df`, the design degrees of freedom
+#'   * `bc_value`, the floor
+#'   * `n_bc` and `pct_bc`, the number and weighted percentage of
+#'     observations set to the floor
+#'   * `n_nonpos`, the number of observations with `y <= 0`
+#'   * `n_dropped` and `pct_dropped`, the number and weighted percentage of
+#'     observations excluded because `y <= 0`
 #'
 #' @references Kraay, A., C. Lakner, B. Ozler, B. Decerf, D. Jolliffe,
 #'   O. Sterck, and N. Yonzan (2023). A New Distribution Sensitive Index for
 #'   Measuring Welfare, Poverty, and Inequality. World Bank Policy Research
 #'   Working Paper 10470.
 #'
-#' @seealso [awf_contributions()] for each observation's contribution to the
-#'   indices.
+#' @seealso [awf_contributions()] returns each observation's contribution to
+#'   the indices.
 #'
 #' @examples
 #' library(survey)
@@ -150,14 +172,14 @@
 #' des <- svydesign(ids = ~cluster, strata = ~stratum, weights = ~weight,
 #'                  data = d)
 #'
-#' # Prosperity gap with the paper's $0.50 floor
+#' # The prosperity gap, with the paper's floor of 0.50 dollars per day
 #' awf(des, ~income, z = 25, bcn = 0.5)
 #'
-#' # A subpopulation
+#' # The first two strata only
 #' awf(des, ~income, z = 25, bcn = 0.5, subset = stratum <= 2)
 #'
 #' # A data frame with weights, treated as a simple random sample
-#' awf(d, ~income, z = 25, weights = ~weight)
+#' awf(d, ~income, z = 25, bcn = 0.5, weights = ~weight)
 #' @export
 awf <- function(design, y, z, bcn = NULL, bcp = NULL, subset = NULL,
                 weights = NULL, level = 0.95, quiet = FALSE) {
@@ -236,14 +258,14 @@ awf <- function(design, y, z, bcn = NULL, bcp = NULL, subset = NULL,
 
 #' Individual contributions to the indices
 #'
-#' Returns each observation's contribution to W, C, P, and I, after the same
-#' sample selection and bottom coding as [awf()]. The weighted means of the
+#' Returns each observation's contribution to W, C, P, and I. It applies the
+#' same estimation sample and floor as [awf()]. The weighted means of the
 #' columns `W`, `C`, `P`, and `I` over the estimation sample are the indices.
-#' This is the R equivalent of the `keepvars` option of the Stata command.
+#' It is the R equivalent of the `keepvars` option of the Stata command.
 #'
 #' @inheritParams awf
-#' @return A data frame with one row per row of the design's data, in the
-#'   same order, and columns `z`, `y` (income after bottom coding),
+#' @return A data frame with one row for each row of the design's data, in
+#'   the same order. The columns are `z`, `y` (income after the floor),
 #'   `censored` (\eqn{\min(y, z)}), `W`, `C`, `P`, `I`, and `in_sample`.
 #'   Contributions are `NA` outside the estimation sample.
 #' @examples

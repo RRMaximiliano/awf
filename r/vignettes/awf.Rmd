@@ -11,19 +11,24 @@ vignette: >
 knitr::opts_chunk$set(collapse = TRUE, comment = "#>")
 ```
 
-awf estimates the four indices proposed by Kraay et al. (2023). Each
-index is an average of ratios, so it is measured in the units of a growth
-factor: "on average, incomes must be multiplied by W to reach z".
+In this tutorial, you estimate the prosperity gap and the other indices of
+Kraay et al. (2023) from a household survey. You then choose a floor for low
+incomes, estimate the indices for a subpopulation, and look at each
+household's contribution.
+
+Each index is an average of ratios. W, for example, reads as "on average,
+incomes must be multiplied by W to reach z".
 
 ```{r setup}
 library(awf)
 library(survey)
 ```
 
-## A survey
+## Create a survey design
 
-We simulate a household survey with 60 clusters in 6 strata and unequal
-sampling weights. Income is in dollars per person per day.
+Simulate a household survey with 60 clusters in 6 strata and unequal
+sampling weights. Income is in dollars per person per day, and six
+households report zero income.
 
 ```{r}
 set.seed(2023)
@@ -38,49 +43,62 @@ hh$income[1:6] <- 0
 des <- svydesign(ids = ~psu, strata = ~stratum, weights = ~weight, data = hh)
 ```
 
-## The four indices
+## Estimate the four indices
+
+Estimate the indices with a reference income of $25 per day and the paper's
+floor of $0.50:
 
 ```{r}
 res <- awf(des, ~income, z = 25, bcn = 0.5)
 res
 ```
 
-- **W** (Equation 1) is the mean of z/y: incomes must on average be
-  multiplied by `r round(coef(res)["W"], 1)` to reach $25 a day. With
-  z = $25 per day in 2017 PPP, W is the World Bank's prosperity gap.
-- **C** (Equation 2) is W after top-coding incomes at z, so people at or
-  above z count as 1. It is a poverty measure.
-- **P** (Equation 3) is C − 1, the average growth rate needed to reach z,
-  zero for people at or above z.
-- **I** (Equation 6) is the mean of ȳ/y. It equals 1 when all incomes are
-  equal, and W = (z/ȳ) × I:
+The message reports how many incomes were set to the floor. The table shows
+each index with its standard error and 95% confidence interval:
+
+- W, from Equation 1, is the mean of z/y. On average, incomes must be
+  multiplied by `r round(coef(res)["W"], 1)` to reach $25 a day. With z set
+  to $25 per day in 2017 PPP dollars, W is the World Bank's prosperity gap.
+- C, from Equation 2, is W after incomes above z are set to z. People at or
+  above z count as 1, so C is a poverty measure.
+- P, from Equation 3, is C − 1. It is the average growth rate needed to
+  reach z. People at or above z count as 0.
+- I, from Equation 6, is the mean of ȳ/y. It equals 1 when all incomes are
+  equal.
+
+The indices satisfy W = (z/ȳ) × I. Check it with the results:
 
 ```{r}
 b <- coef(res)
 c(W = unname(b["W"]), `(z/ybar) x I` = 25 / res$ybar * unname(b["I"]))
 ```
 
-## Low incomes
+The two numbers are equal.
 
-Because the indices average z/y, they are undefined at y = 0 and dominated
-by incomes close to zero. Kraay et al. (2023, Section 3.1) bottom-code all
-incomes at a fixed floor of $0.50 per day (2017 PPP), and that is the
-recommended choice: `bcn = 0.5` for income in 2017 PPP dollars per person per
-day, or the same floor converted into your units.
+## Choose a floor for low incomes
+
+The indices divide z by each income, so they are undefined at zero income,
+and incomes close to zero dominate them. Kraay et al. (2023, Section 3.1)
+set every income below $0.50 per day to $0.50, in 2017 PPP dollars. Use
+`bcn = 0.5` for income in those units. For income in other units, convert
+the floor into those units.
+
+Compare the paper's floor with the default, which excludes incomes at or
+below zero:
 
 ```{r}
-# The paper's approach: a fixed floor
+# With the paper's floor: the number of incomes set to $0.50
 awf(des, ~income, z = 25, bcn = 0.5)$n_bc
 
-# The default excludes y <= 0, so the indices describe people with y > 0
+# Without a floor: the number of households excluded
 awf(des, ~income, z = 25)$n_dropped
 ```
 
-The floor matters for W and C, because they give most weight to the lowest
-incomes, so report it with the results and check how sensitive they are to
-it. `bcp` (a percentile floor) is useful for that check, but not as the main
-specification: its floor is estimated from the same sample, and the standard
-errors treat it as fixed.
+Without a floor, `awf()` also prints a warning. The indices then describe
+only households with positive income.
+
+W and C give the most weight to the lowest incomes, so the floor matters.
+Report it with your results, and check how much the indices change with it:
 
 ```{r}
 sens <- rbind(
@@ -92,30 +110,38 @@ sens <- rbind(
 round(sens, 3)
 ```
 
-## Subpopulations
+The last row sets the floor at the 2nd percentile of income. Use `bcp` only
+for checks like this one. Its floor comes from the same sample, but its
+standard errors treat the floor as fixed.
 
-Use `subset`, the equivalent of `if` in Stata. The estimate is a domain
-estimate: observations outside the subpopulation still contribute to the
-design. As in Stata, the degrees of freedom are the number of PSUs minus the
-number of strata, over the strata that contain the subpopulation.
+## Estimate the indices for a subpopulation
+
+Use `subset` for a subpopulation. It is the equivalent of `if` in Stata.
+Households outside the subpopulation still contribute to the design, so the
+estimate is a domain estimate:
 
 ```{r}
 awf(des, ~income, z = 25, bcn = 0.5, subset = urban == 1, quiet = TRUE)
 ```
 
-## Standard errors and inference
+The number of observations is now the number of urban households. As in
+Stata, the degrees of freedom count the PSUs in the strata that contain the
+subpopulation.
 
-W, C, and P are survey means of individual contributions, estimated with
-`survey::svymean()`. The standard error of I also accounts for the
-estimation of ȳ, by the delta method. Replicate-weight designs from
-`svrepdesign()` work the same way. The results support the usual methods:
+## Use the standard errors
+
+W, C, and P are survey means, from `survey::svymean()`. The standard error
+of I also accounts for the estimation of ȳ, by the delta method. Designs
+with replicate weights, from `svrepdesign()`, work the same way.
+
+Get confidence intervals at another level, and the variance matrix:
 
 ```{r}
 confint(res, level = 0.90)
 vcov(res)
 ```
 
-For example, a confidence interval for the log of the prosperity gap:
+Build a confidence interval for the log of the prosperity gap:
 
 ```{r}
 est <- svycontrast(
@@ -125,19 +151,23 @@ est <- svycontrast(
 est
 ```
 
-## Individual contributions
+## Look at each household's contribution
 
-`awf_contributions()` returns each person's contribution to each index,
-after the same sample rules and bottom coding:
+`awf_contributions()` returns each household's contribution to each index.
+It uses the same estimation sample and floor as `awf()`:
 
 ```{r}
 k <- awf_contributions(des, ~income, z = 25, bcn = 0.5)
 head(k)
 plot(k$y, k$W, log = "xy", pch = 20, cex = 0.6,
-     xlab = "Income (dollars per day, bottom-coded)",
+     xlab = "Income after the floor (dollars per day)",
      ylab = "Contribution to W, z/y")
 abline(h = 1, v = 25, lty = 2)
 ```
+
+Each point is a household. Households below $25 a day, left of the dashed
+vertical line, contribute more than 1 to W. Their contributions rise as
+their incomes fall.
 
 ## Reference
 

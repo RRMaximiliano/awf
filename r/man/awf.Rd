@@ -18,152 +18,178 @@ awf(
 }
 \arguments{
 \item{design}{A survey design from \code{\link[survey:svydesign]{survey::svydesign()}} or
-\code{\link[survey:svrepdesign]{survey::svrepdesign()}}, or a data frame (then \code{weights} gives the
-sampling weights, and the data are treated as a simple random sample).}
+\code{\link[survey:svrepdesign]{survey::svrepdesign()}}, or a data frame. A data frame is treated as a
+simple random sample, with sampling weights from \code{weights}.}
 
-\item{y}{The income variable: a one-sided formula such as \code{~income}, or a
-string.}
+\item{y}{The income variable, as a one-sided formula such as \code{~income} or
+as a string.}
 
-\item{z}{Reference income level, a positive number.}
+\item{z}{Reference income, a positive number.}
 
-\item{bcn}{Optional fixed floor for bottom coding, a positive number; the
-paper's approach (\code{bcn = 0.5} for 2017 PPP dollars per day).}
+\item{bcn}{Optional fixed floor, a positive number. This is the paper's
+method. Use \code{bcn = 0.5} for income in 2017 PPP dollars per day.}
 
-\item{bcp}{Optional percentile for bottom coding, strictly between 0 and
-100, for sensitivity checks. Cannot be combined with \code{bcn}.}
+\item{bcp}{Optional percentile for the floor, strictly between 0 and 100.
+Use it for sensitivity checks. You cannot combine it with \code{bcn}.}
 
 \item{subset}{Optional logical condition, evaluated in the data, that
-defines a subpopulation (for example \code{subset = region == "North"}).}
+defines a subpopulation, such as \code{subset = region == "North"}.}
 
-\item{weights}{Sampling weights when \code{design} is a data frame: a one-sided
-formula, a string, or a numeric vector. Ignored for survey designs.}
+\item{weights}{Sampling weights when \code{design} is a data frame, as a
+one-sided formula, a string, or a numeric vector. Ignored for survey
+designs.}
 
 \item{level}{Confidence level for the intervals.}
 
-\item{quiet}{If \code{TRUE}, suppress the messages on bottom coding and the
-warning on excluded observations.}
+\item{quiet}{If \code{TRUE}, \code{awf()} does not print the message about the floor
+or the warning about excluded observations.}
 }
 \value{
-An object of class \code{"awf"}, with methods for \code{\link[=print]{print()}},
-\code{\link[=coef]{coef()}}, \code{\link[=vcov]{vcov()}}, \code{\link[=confint]{confint()}}, and \code{\link[=as.data.frame]{as.data.frame()}}. Its elements
-include \code{estimates} (a data frame with columns \code{index}, \code{estimate}, \code{se},
-\code{lower}, \code{upper}), \code{vcov}, \code{z}, \code{ybar} (mean income after bottom
-coding), \code{n} (observations in the estimation sample), \code{n_pop} (estimated
-population size), \code{df} (design degrees of freedom), \code{bc_value}, \code{n_bc},
-\code{pct_bc} (weighted percentage bottom-coded), \code{n_nonpos}, \code{n_dropped}, and
-\code{pct_dropped} (weighted percentage excluded because \code{y <= 0}).
+An object of class \code{"awf"}, with methods for \code{\link[=print]{print()}}, \code{\link[=coef]{coef()}},
+\code{\link[=vcov]{vcov()}}, \code{\link[=confint]{confint()}}, and \code{\link[=as.data.frame]{as.data.frame()}}. Its elements include:
+\itemize{
+\item \code{estimates}, a data frame with the columns \code{index}, \code{estimate}, \code{se},
+\code{lower}, and \code{upper}
+\item \code{vcov}, the variance matrix of the estimates
+\item \code{z}, the reference income
+\item \code{ybar}, mean income after the floor
+\item \code{n}, the number of observations in the estimation sample
+\item \code{n_pop}, the estimated population size
+\item \code{df}, the design degrees of freedom
+\item \code{bc_value}, the floor
+\item \code{n_bc} and \code{pct_bc}, the number and weighted percentage of
+observations set to the floor
+\item \code{n_nonpos}, the number of observations with \code{y <= 0}
+\item \code{n_dropped} and \code{pct_dropped}, the number and weighted percentage of
+observations excluded because \code{y <= 0}
+}
 }
 \description{
-Estimates the four indices of Kraay et al. (2023) for an income (or
-consumption) variable and a reference income \code{z}, with standard errors
-that follow the survey design:
+Estimates the four indices of Kraay et al. (2023) for an income or
+consumption variable and a reference income \code{z}. Standard errors follow
+the survey design. Each index is a survey-weighted mean over the
+estimation sample:
 }
 \details{
 \itemize{
-\item \strong{W}, the welfare index, the mean of \eqn{z/y_i} (Equation 1): the
-average factor by which incomes must be multiplied to reach \code{z}.
-\item \strong{C}, the censored welfare index, the mean of \eqn{z/\min(y_i, z)}
-(Equation 2): W after top-coding incomes at \code{z}.
-\item \strong{P}, the poverty index, \eqn{C - 1} (Equation 3): the average growth
-rate needed to reach \code{z}, zero for people at or above \code{z}.
-\item \strong{I}, the inequality index, the mean of \eqn{\bar{y}/y_i} (Equation 6).
+\item W, the welfare index, is the mean of \eqn{z/y_i} (Equation 1). It is
+the average factor by which incomes must be multiplied to reach \code{z}.
+\item C, the censored welfare index, is the mean of \eqn{z/\min(y_i, z)}
+(Equation 2). It is W after incomes above \code{z} are set to \code{z}.
+\item P, the poverty index, is \eqn{C - 1} (Equation 3). It is the average
+growth rate needed to reach \code{z}. People at or above \code{z} contribute 0.
+\item I, the inequality index, is the mean of \eqn{\bar{y}/y_i} (Equation 6).
 }
 
-The indices satisfy \eqn{W = (z/\bar{y}) I}. With \code{z = 25} and income in
-2017 PPP dollars per person per day, W is the World Bank's prosperity gap.
+The indices satisfy \eqn{W = (z/\bar{y}) I}. When \code{z = 25} and income is
+in 2017 PPP dollars per person per day, W is the World Bank's prosperity
+gap.
 }
 \section{Low incomes}{
 
-The indices are undefined for \eqn{y_i \le 0} and dominated by incomes
-close to zero. By default, observations with \code{y <= 0} are excluded, so the
-indices describe the population with positive income, and a warning reports
-how many observations were excluded.
+The indices divide \code{z} by each income. They are undefined for incomes at
+or below zero, and incomes close to zero dominate them. \code{awf()} handles
+low incomes in one of three ways.
 
-\strong{Recommended:} \code{bcn} sets every income below a fixed floor, including
-zeros and negative values, to that floor. This is the approach of Kraay et
-al. (2023, Section 3.1), who bottom-code all incomes at 0.50 dollars per
-day (2017 PPP), a value obtained from the consumption-floor method of
-Ravallion (2016). For income in 2017 PPP dollars per person per day, use
-\code{bcn = 0.5}; for income in other units, convert that floor (or another
-justified fixed value) into those units. Because the floor is a fixed
-number, the standard errors are valid as they are.
+\strong{A fixed floor, the recommended method.} \code{bcn} sets every income below
+the floor to the floor, including zero and negative incomes. Kraay et al.
+(2023, Section 3.1) set every income below 0.50 dollars per day to 0.50,
+in 2017 PPP dollars. They took the value from the consumption-floor method
+of Ravallion (2016). For income in 2017 PPP dollars per person per day,
+use \code{bcn = 0.5}. For income in other units, convert that floor into those
+units. Because the floor is a fixed number, the standard errors need no
+adjustment.
 
-\code{bcp} uses a percentile of \code{y} in the estimation sample (weighted by the
-sampling weights) as the floor, and stops if that percentile is not
-positive. It is not part of the paper's method: use it to check how
-sensitive the indices are to the floor, not as the main specification,
-because the floor is estimated from the same sample but the standard
-errors treat it as fixed (see Standard errors). Bottom coding happens
-before any index, including \eqn{\bar{y}}, is computed.
+\strong{A percentile floor, for sensitivity checks.} \code{bcp} sets the floor at a
+percentile of \code{y} in the estimation sample, weighted by the sampling
+weights. \code{awf()} stops with an error if that percentile is zero or
+negative. The paper does not use this method. Use it to see how much the
+indices change with the floor, not for your main estimates. The floor
+comes from the same sample, but the standard errors treat it as fixed.
+
+\strong{No floor, the default.} \code{awf()} excludes observations with \code{y <= 0}.
+The indices then describe only the population with positive income. A
+warning reports how many observations were excluded.
+
+\code{awf()} applies the floor before it computes any index, including
+\eqn{\bar{y}}. It treats non-finite incomes, \code{Inf} and \code{NaN}, as missing.
+}
+
+\section{Subpopulations}{
+
+Use the \code{subset} argument for a subpopulation. It is the equivalent of
+\code{if} in Stata. Observations outside the subpopulation still contribute to
+the design, so the estimate is a domain estimate. The same holds for
+observations with missing \code{y}, and for observations with \code{y <= 0} when
+there is no floor.
+
+The degrees of freedom are the number of PSUs minus the number of strata,
+counted over the strata that contain the subpopulation, as in Stata.
+Passing \code{subset(design, condition)} instead gives the same estimates and
+standard errors. In that case, the survey package drops the rows outside
+the subpopulation, and the degrees of freedom count only the PSUs that
+remain.
 }
 
 \section{Standard errors}{
 
-W, C, and P are survey means of individual contributions, estimated with
-\code{\link[survey:svymean]{survey::svymean()}}. The standard error of I accounts for the sampling
-variability of \eqn{\bar{y}}: \eqn{I = \bar{y} \times} mean\eqn{(1/y_i)}, and
-its variance comes from the delta method applied to the joint survey
-variance of \eqn{\bar{y}} and mean\eqn{(1/y_i)}.
-With \code{bcp}, the floor is a percentile estimated from the same sample, but
-the standard errors treat it as fixed, so they are conditional on the
-realized floor. Because W and C give the most weight to the lowest
-incomes, the sampling variability of the floor can be large: in a
-simulation with \code{bcp = 5}, re-estimating the floor in each bootstrap
-replicate made the standard error of W about three times larger. Use
-\code{bcn}, as the paper does, for inference.
+W, C, and P are survey means of each observation's contribution, from
+\code{\link[survey:svymean]{survey::svymean()}}. For I, \code{awf()} writes
+\eqn{I = \bar{y} \times} mean\eqn{(1/y_i)}. It then applies the delta
+method to the joint survey variance of \eqn{\bar{y}} and
+mean\eqn{(1/y_i)}, so the standard error of I accounts for the estimation
+of \eqn{\bar{y}}. Confidence intervals use the t distribution with the
+design degrees of freedom.
 
-Observations with missing
-\code{y}, or with \code{y <= 0} when not bottom-coded, are treated as outside the
-estimation domain (as with \code{subset()} on a survey design) and still
-contribute to the design. For a subpopulation, use the \code{subset}
-argument, the equivalent of \code{if} in Stata: the estimate is a domain
-estimate, and the degrees of freedom are the number of PSUs minus the
-number of strata over the strata that contain the subpopulation, as in
-Stata.
-Passing \code{subset(design, condition)} gives the same estimates and standard
-errors, but the survey package then drops the rows outside the
-subpopulation, so the degrees of freedom count only the remaining PSUs.
-Confidence intervals use the t distribution with the design degrees of
-freedom.
-
-These rules match the Stata command \code{awf}: estimates, standard errors, and
-degrees of freedom agree with Stata to numerical precision. A few cases are
-handled by the survey engines themselves and can differ:
-\itemize{
-\item a stratum with a single sampling unit: Stata reports missing standard
-errors; the survey package stops unless \code{options(survey.lonely.psu)} is
-set;
-\item replicate weights: a replicate that contains no observation of the
-subpopulation. Degrees of freedom follow Stata for the full sample: the
-number of replicates minus one for BRR, the survey package's value for
-jackknife designs, and the normal distribution for bootstrap and SDR
-weights, unless \code{degf} is given to \code{\link[survey:svrepdesign]{survey::svrepdesign()}}. For a
-subpopulation with jackknife weights, Stata counts only the replicates
-that change the weight of a subpopulation observation, so its degrees
-of freedom (and confidence intervals) can be smaller than R's; give
-\code{degf} to \code{\link[survey:svrepdesign]{survey::svrepdesign()}} to use Stata's value;
-\item a PSU in which every observation has zero weight: R cannot tell it from
-rows removed by \code{subset()} and leaves it out of the degrees of freedom;
-Stata counts it;
-\item Stata's \verb{svyset ..., dofsubpop}, which changes Stata's degrees of
-freedom for subpopulations and has no counterpart in R;
-\item \code{bcp} when a cumulative weight share falls within about 1e-7 of the
-percentile without equaling it, and at percentiles below 0.0001 or
-above 99.9999: Stata's \verb{_pctile} resolves such near-ties with its own
-floating-point rules, which R reproduces in 8,300 stress cases but not
-in every constructed one;
-\item poststratified designs with a subpopulation that misses whole sampling
-strata: the survey package includes those strata in the variance,
-because they affect the poststratification weights; Stata omits them;
-\item jackknife degrees of freedom: R uses \code{\link[survey:degf]{survey::degf()}}, which equals
-Stata's when \code{jkrweight()} is given \code{stratum()}; without it, Stata uses
-the number of replicates minus one.
+With \code{bcp}, the standard errors treat the estimated floor as fixed. They
+are therefore conditional on the floor that the sample produced. W and C
+give the most weight to the lowest incomes, so the floor's sampling
+variability can be large. In a simulation with \code{bcp = 5}, re-estimating
+the floor in each bootstrap replicate made the standard error of W about
+three times larger. For inference, use a fixed floor with \code{bcn}, as the
+paper does.
 }
 
-With calibrated designs, R uses the calibrated weights for \code{bcp}; the
-Stata command does not allow \code{bcp()} with \code{svyset} calibration.
+\section{Agreement with Stata}{
 
-Non-finite incomes (\code{Inf}, \code{NaN}) are treated as missing.
+\code{awf()} follows the same rules as the Stata command \code{awf}. Estimates,
+standard errors, and degrees of freedom agree with Stata to numerical
+precision. In the following cases, the Stata and R survey engines handle
+the design differently, and results can differ:
+\itemize{
+\item A stratum with a single sampling unit. Stata reports missing standard
+errors. The survey package stops with an error unless
+\code{options(survey.lonely.psu)} is set.
+\item A replicate weight that gives zero weight to every observation of the
+subpopulation.
+\item Degrees of freedom with replicate weights. For the full sample, R
+follows Stata: the number of replicates minus one for BRR, and the
+normal distribution for bootstrap and successive-difference weights.
+For jackknife weights, R uses \code{\link[survey:degf]{survey::degf()}}, which equals Stata's
+value when Stata's \code{jkrweight()} has the \code{stratum()} option. Without
+that option, Stata uses the number of replicates minus one. For a
+subpopulation with jackknife weights, Stata counts only the replicates
+that change the weight of a subpopulation observation, so its degrees
+of freedom can be smaller. To use a specific value in R, pass \code{degf} to
+\code{\link[survey:svrepdesign]{survey::svrepdesign()}}.
+\item A PSU in which every observation has zero weight. R cannot tell it
+apart from rows that \code{subset()} removed, and leaves it out of the
+degrees of freedom. Stata counts it.
+\item Stata's \verb{svyset, dofsubpop} setting, which changes Stata's degrees of
+freedom for subpopulations. R has no equivalent.
+\item A poststratified design with a subpopulation that misses whole sampling
+strata. The survey package includes those strata in the variance,
+because they affect the poststratification weights. Stata leaves them
+out.
+\item \code{bcp} when a cumulative weight share is within about 1e-7 of the
+percentile but not equal to it, or when the percentile is below 0.0001
+or above 99.9999. Stata's \verb{_pctile} resolves these near-ties with its
+own floating-point arithmetic. R matches it in 8,300 test cases but not
+in every constructed case.
+}
+
+With calibrated designs, R uses the calibrated weights for \code{bcp}. The
+Stata command does not allow \code{bcp()} with calibrated weights.
 }
 
 \examples{
@@ -178,14 +204,14 @@ d <- data.frame(
 des <- svydesign(ids = ~cluster, strata = ~stratum, weights = ~weight,
                  data = d)
 
-# Prosperity gap with the paper's $0.50 floor
+# The prosperity gap, with the paper's floor of 0.50 dollars per day
 awf(des, ~income, z = 25, bcn = 0.5)
 
-# A subpopulation
+# The first two strata only
 awf(des, ~income, z = 25, bcn = 0.5, subset = stratum <= 2)
 
 # A data frame with weights, treated as a simple random sample
-awf(d, ~income, z = 25, weights = ~weight)
+awf(d, ~income, z = 25, bcn = 0.5, weights = ~weight)
 }
 \references{
 Kraay, A., C. Lakner, B. Ozler, B. Decerf, D. Jolliffe,
@@ -194,6 +220,6 @@ Measuring Welfare, Poverty, and Inequality. World Bank Policy Research
 Working Paper 10470.
 }
 \seealso{
-\code{\link[=awf_contributions]{awf_contributions()}} for each observation's contribution to the
-indices.
+\code{\link[=awf_contributions]{awf_contributions()}} returns each observation's contribution to
+the indices.
 }
